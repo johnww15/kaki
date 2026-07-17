@@ -1,0 +1,167 @@
+-- Kaki schema. Run once in Supabase SQL editor (Dashboard > SQL Editor > New query).
+-- Demo-grade RLS: elder-facing tables are readable/writable by the anon key,
+-- scoped only by knowing an elder_id (obtained via the pairing link — obscurity,
+-- not real auth). Caregiver-facing tables require a logged-in caregiver linked
+-- via elder_caregivers. Tighten before any real pilot use.
+
+create extension if not exists "pgcrypto";
+
+-- Caregivers: one row per Supabase auth user (caregiver login).
+create table caregivers (
+  id uuid primary key references auth.users(id) on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Elders: no login. Identified only by id, paired to a device via pairing_tokens.
+create table elders (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Many-to-many: which caregivers watch which elders.
+create table elder_caregivers (
+  elder_id uuid not null references elders(id) on delete cascade,
+  caregiver_id uuid not null references caregivers(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (elder_id, caregiver_id)
+);
+
+-- One-time link/code a caregiver generates to pair an elder's device.
+-- Elder app redeems the token once, stores elder_id in localStorage, token is spent.
+create table pairing_tokens (
+  token uuid primary key default gen_random_uuid(),
+  elder_id uuid not null references elders(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '7 days'),
+  redeemed_at timestamptz
+);
+
+-- A named walking route belonging to an elder (e.g. "Market walk").
+create table routes (
+  id uuid primary key default gen_random_uuid(),
+  elder_id uuid not null references elders(id) on delete cascade,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+
+-- Landmark-based instruction steps within a route, ordered by step_order.
+create table route_notes (
+  id uuid primary key default gen_random_uuid(),
+  route_id uuid not null references routes(id) on delete cascade,
+  step_order int not null,
+  landmark text not null,
+  instruction text not null,
+  applies_near text,
+  applies_near_lat double precision,
+  applies_near_lng double precision,
+  created_at timestamptz not null default now()
+);
+
+-- One walk = one traversal of a route by the elder.
+create table walk_sessions (
+  id uuid primary key default gen_random_uuid(),
+  elder_id uuid not null references elders(id) on delete cascade,
+  route_id uuid not null references routes(id) on delete cascade,
+  started_at timestamptz not null default now(),
+  ended_at timestamptz,
+  status text not null default 'active' check (status in ('active', 'completed', 'abandoned'))
+);
+
+-- A single drift/disorientation incident within a walk session.
+create table drift_events (
+  id uuid primary key default gen_random_uuid(),
+  walk_session_id uuid not null references walk_sessions(id) on delete cascade,
+  detected_at timestamptz not null default now(),
+  duration_off_route_seconds int,
+  tier int not null default 1 check (tier in (1, 2)),
+  tier1_responded_at timestamptz,
+  tier1_response text check (tier1_response in ('ok', 'help')),
+  tier2_notified_at timestamptz,
+  resolved_at timestamptz
+);
+
+alter table caregivers enable row level security;
+alter table elders enable row level security;
+alter table elder_caregivers enable row level security;
+alter table pairing_tokens enable row level security;
+alter table routes enable row level security;
+alter table route_notes enable row level security;
+alter table walk_sessions enable row level security;
+alter table drift_events enable row level security;
+
+-- Caregivers: can read/update their own row.
+create policy "caregiver self" on caregivers
+  for all using (id = auth.uid());
+
+-- elder_caregivers: a caregiver sees/manages only their own links.
+create policy "caregiver sees own links" on elder_caregivers
+  for all using (caregiver_id = auth.uid());
+
+-- Elders: readable by a linked caregiver; anon can read (elder app needs its own name/id).
+create policy "linked caregiver reads elder" on elders
+  for select using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+  );
+create policy "anon reads elder" on elders
+  for select to anon using (true);
+create policy "linked caregiver inserts elder" on elders
+  for insert to authenticated with check (true);
+
+-- pairing_tokens: caregiver creates/reads tokens for their own elders; anon can redeem (select+update) by token.
+create policy "caregiver manages own pairing tokens" on pairing_tokens
+  for all using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = pairing_tokens.elder_id and ec.caregiver_id = auth.uid())
+  );
+create policy "anon redeems pairing token" on pairing_tokens
+  for select to anon using (true);
+create policy "anon marks token redeemed" on pairing_tokens
+  for update to anon using (true);
+
+-- Routes / route_notes: caregiver manages their elders' routes; anon (elder app) reads only.
+create policy "caregiver manages routes" on routes
+  for all using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = routes.elder_id and ec.caregiver_id = auth.uid())
+  );
+create policy "anon reads routes" on routes
+  for select to anon using (true);
+
+create policy "caregiver manages route_notes" on route_notes
+  for all using (
+    exists (
+      select 1 from routes r
+      join elder_caregivers ec on ec.elder_id = r.elder_id
+      where r.id = route_notes.route_id and ec.caregiver_id = auth.uid()
+    )
+  );
+create policy "anon reads route_notes" on route_notes
+  for select to anon using (true);
+
+-- walk_sessions / drift_events: anon (elder app) can insert/update its own walk;
+-- linked caregiver can read/resolve.
+create policy "anon manages walk_sessions" on walk_sessions
+  for all to anon using (true) with check (true);
+create policy "caregiver reads walk_sessions" on walk_sessions
+  for select using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = walk_sessions.elder_id and ec.caregiver_id = auth.uid())
+  );
+
+create policy "anon manages drift_events" on drift_events
+  for all to anon using (true) with check (true);
+create policy "caregiver reads/resolves drift_events" on drift_events
+  for select using (
+    exists (
+      select 1 from walk_sessions ws
+      join elder_caregivers ec on ec.elder_id = ws.elder_id
+      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+    )
+  );
+create policy "caregiver updates drift_events" on drift_events
+  for update using (
+    exists (
+      select 1 from walk_sessions ws
+      join elder_caregivers ec on ec.elder_id = ws.elder_id
+      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+    )
+  );
