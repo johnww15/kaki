@@ -41,11 +41,16 @@ create table pairing_tokens (
   redeemed_at timestamptz
 );
 
--- A named walking route belonging to an elder (e.g. "Market walk").
+-- A named walking route belonging to an elder (e.g. "Market walk"). `path` is
+-- a GeoJSON LineString copied over from a promoted route_recordings row —
+-- nullable, since a route created via the plain text-only note flow (no GPS
+-- recording involved) never gets one. A null path means "no real drift
+-- detection possible for this route," not a bug — see SHINE-tracker/GPS.md.
 create table routes (
   id uuid primary key default gen_random_uuid(),
   elder_id uuid not null references elders(id) on delete cascade,
   name text not null,
+  path jsonb,
   created_at timestamptz not null default now()
 );
 

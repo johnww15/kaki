@@ -6,14 +6,19 @@ import { RouteMapCard } from '../components/RouteMapCard';
 
 type Route = { id: string; elder_id: string; name: string };
 type RouteNote = { id: string; step_order: number; landmark: string; instruction: string; applies_near: string | null };
+type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
+type RouteRecording = { id: string; elder_id: string; path: GeoJsonLineString | null; created_at: string };
 
 export function RoutesPage() {
   const { elders, error: eldersError } = useElders();
   const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
   const [routes, setRoutes] = useState<Route[]>([]);
+  const [recordings, setRecordings] = useState<RouteRecording[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [showNewRouteForm, setShowNewRouteForm] = useState(false);
   const [newRouteName, setNewRouteName] = useState('');
+  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [promoteName, setPromoteName] = useState('');
   const [notes, setNotes] = useState<RouteNote[]>([]);
 
   const [landmark, setLandmark] = useState('');
@@ -32,7 +37,9 @@ export function RoutesPage() {
     setSelectedRouteId(null);
     setNotes([]);
     setShowNewRouteForm(false);
+    setPromotingId(null);
     loadRoutes(selectedElderId);
+    loadRecordings(selectedElderId);
   }, [selectedElderId]);
 
   async function loadRoutes(elderId: string) {
@@ -46,6 +53,19 @@ export function RoutesPage() {
       return;
     }
     setRoutes(data ?? []);
+  }
+
+  async function loadRecordings(elderId: string) {
+    const { data, error } = await supabase
+      .from('route_recordings')
+      .select('id, elder_id, path, created_at')
+      .eq('elder_id', elderId)
+      .order('created_at');
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    setRecordings(data ?? []);
   }
 
   async function loadNotes(routeId: string) {
@@ -87,6 +107,77 @@ export function RoutesPage() {
     setNewRouteName('');
     setShowNewRouteForm(false);
     setBusy(false);
+  }
+
+  // Demo-only stand-in for the not-yet-built live recording capture UI
+  // (start/stop + watchPosition, see GPS.md) — same "manual trigger against
+  // real data" pattern as AlertsPage's "Send test alert (demo)" button.
+  // Inserts a real route_recordings row with a plausible short path so the
+  // promote/label flow can be exercised without needing the SQL editor.
+  async function handleSimulateRecording() {
+    if (!selectedElderId) return;
+    setError(null);
+    setBusy(true);
+
+    const path = {
+      type: 'LineString',
+      coordinates: [
+        [103.8198, 1.4382],
+        [103.8201, 1.4384],
+        [103.8205, 1.4387],
+        [103.821, 1.439],
+      ],
+    };
+
+    const { error } = await supabase.from('route_recordings').insert({ elder_id: selectedElderId, path });
+    if (error) {
+      setError(error.message);
+      setBusy(false);
+      return;
+    }
+
+    await loadRecordings(selectedElderId);
+    setBusy(false);
+  }
+
+  // Turns a pending GPS recording into a real, usable route — copies the
+  // recorded path across, then drops straight into the existing note editor
+  // so the caregiver can label it. The recording itself isn't deleted here;
+  // that's a separate, caregiver-initiated action (see handleDeleteRecording)
+  // per GPS.md — "left for the caregiver to delete manually," not automatic.
+  async function handlePromote(e: FormEvent, recording: RouteRecording) {
+    e.preventDefault();
+    if (!selectedElderId) return;
+    setError(null);
+    setBusy(true);
+
+    const { data, error } = await supabase
+      .from('routes')
+      .insert({ elder_id: selectedElderId, name: promoteName, path: recording.path })
+      .select('id, elder_id, name')
+      .single();
+    if (error || !data) {
+      setError(error?.message ?? 'Could not create route from this recording');
+      setBusy(false);
+      return;
+    }
+
+    setRoutes((prev) => [...prev, data]);
+    setSelectedRouteId(data.id);
+    setNotes([]);
+    setPromotingId(null);
+    setPromoteName('');
+    setBusy(false);
+  }
+
+  async function handleDeleteRecording(recordingId: string) {
+    setError(null);
+    const { error } = await supabase.from('route_recordings').delete().eq('id', recordingId);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    setRecordings((prev) => prev.filter((r) => r.id !== recordingId));
   }
 
   async function handleAddNote(e: FormEvent) {
@@ -145,6 +236,55 @@ export function RoutesPage() {
       {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}
 
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
+
+      {selectedElderId && (
+        <button type="button" className="btn-quiet" style={{ marginTop: 16 }} disabled={busy} onClick={handleSimulateRecording}>
+          Simulate a recording (demo)
+        </button>
+      )}
+
+      {selectedElderId && recordings.length > 0 && (
+        <ul className="route-list" style={{ maxWidth: 400 }}>
+          {recordings.map((recording) => (
+            <li key={recording.id} className="card" style={{ borderStyle: 'dashed' }}>
+              <div className="link-row" style={{ marginBottom: 8 }}>
+                <span className="badge badge-warning">Pending</span>
+                <span className="info" style={{ flex: 1 }}>
+                  {recording.path?.coordinates.length ?? 0} points · {new Date(recording.created_at).toLocaleDateString()}
+                </span>
+              </div>
+
+              {promotingId === recording.id ? (
+                <form onSubmit={(e) => handlePromote(e, recording)} className="link-row">
+                  <input
+                    type="text"
+                    value={promoteName}
+                    onChange={(e) => setPromoteName(e.target.value)}
+                    placeholder="Market walk"
+                    required
+                    style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 1 }}
+                  />
+                  <button type="submit" className="btn btn-sm" disabled={busy}>
+                    Save as route
+                  </button>
+                  <button type="button" className="btn-link" onClick={() => setPromotingId(null)}>
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <div className="link-row">
+                  <button type="button" className="btn btn-sm" onClick={() => { setPromotingId(recording.id); setPromoteName(''); }}>
+                    Promote to route
+                  </button>
+                  <button type="button" className="btn-link" onClick={() => handleDeleteRecording(recording.id)}>
+                    Delete
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {selectedElderId && (
         <>
