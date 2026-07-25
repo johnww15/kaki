@@ -42,13 +42,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, newSession) => {
-      setSession(newSession);
       if (event === 'SIGNED_IN' && newSession) {
+        // Hold session (and thus every screen gated on it, e.g. ProtectedRoute)
+        // until the caregivers row is confirmed to exist — a caregiver acting
+        // fast enough (e.g. adding an elder right after signup) could otherwise
+        // beat this and hit an elder_caregivers FK violation.
         const pendingName = localStorage.getItem(PENDING_NAME_KEY);
         ensureCaregiverRow(newSession.user.id, pendingName).then(({ error }) => {
           if (!error) localStorage.removeItem(PENDING_NAME_KEY);
+          setSession(newSession);
         });
+        return;
       }
+      setSession(newSession);
     });
 
     return () => listener.subscription.unsubscribe();

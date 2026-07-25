@@ -15,10 +15,12 @@ function arrowFor(instruction: string) {
 export function ElderView() {
   const elderId = getPairedElderId();
   const [name, setName] = useState<string | null>(null);
+  const [routeId, setRouteId] = useState<string | null>(null);
   const [routeName, setRouteName] = useState<string | null>(null);
   const [notes, setNotes] = useState<RouteNote[] | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [checkInOpen, setCheckInOpen] = useState(false);
+  const [driftEventId, setDriftEventId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!elderId) return;
@@ -40,6 +42,7 @@ export function ElderView() {
           setNotes([]);
           return;
         }
+        setRouteId(route.id);
         setRouteName(route.name);
         supabase
           .from('route_notes')
@@ -49,6 +52,60 @@ export function ElderView() {
           .then(({ data }) => setNotes(data ?? []));
       });
   }, [elderId]);
+
+  // Manual demo trigger for Tier 1 stands in for GPS-based drift detection.
+  // Writes a real drift_event (tier 1) so the check-in responses below have
+  // something real to update — this is a genuine, if manually-triggered,
+  // slice of the DriftEvent lifecycle from README's state model, not mocked.
+  async function handleSimulateDrift() {
+    if (!elderId || !routeId) return;
+    const { data: session, error: sessionError } = await supabase
+      .from('walk_sessions')
+      .insert({ elder_id: elderId, route_id: routeId })
+      .select('id')
+      .single();
+    if (sessionError || !session) return;
+
+    const { data: event, error: eventError } = await supabase
+      .from('drift_events')
+      .insert({ walk_session_id: session.id, tier: 1, duration_off_route_seconds: 60 })
+      .select('id')
+      .single();
+    if (eventError || !event) return;
+
+    setDriftEventId(event.id);
+    setCheckInOpen(true);
+  }
+
+  async function handleFine() {
+    if (driftEventId) {
+      await supabase
+        .from('drift_events')
+        .update({ tier1_responded_at: new Date().toISOString(), tier1_response: 'ok', resolved_at: new Date().toISOString() })
+        .eq('id', driftEventId);
+    }
+    setDriftEventId(null);
+    setCheckInOpen(false);
+  }
+
+  async function handleNeedHelp() {
+    if (driftEventId) {
+      await supabase
+        .from('drift_events')
+        .update({
+          tier1_responded_at: new Date().toISOString(),
+          tier1_response: 'help',
+          tier: 2,
+          tier2_notified_at: new Date().toISOString(),
+        })
+        .eq('id', driftEventId);
+    }
+    // Per README, the elder's phone shows nothing further either way once
+    // Tier 2 fires — the fail-safe timer + pending-alarm circle ticket
+    // (TICKETS.md) will sit between this tap and the write above.
+    setDriftEventId(null);
+    setCheckInOpen(false);
+  }
 
   if (!elderId) {
     return (
@@ -91,16 +148,7 @@ export function ElderView() {
   }
 
   if (checkInOpen) {
-    return (
-      <CheckInScreen
-        onFine={() => setCheckInOpen(false)}
-        // Tapping "I need help" — like an unanswered check-in — escalates to
-        // Tier 2 (caregiver alert) once the drift-detection/escalation tickets
-        // wire that up. Per README, the elder's phone shows nothing further
-        // either way, so dismissing here is the correct end state for now.
-        onNeedHelp={() => setCheckInOpen(false)}
-      />
-    );
+    return <CheckInScreen onFine={handleFine} onNeedHelp={handleNeedHelp} />;
   }
 
   const current = notes[stepIndex];
@@ -132,7 +180,7 @@ export function ElderView() {
           <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
             I've arrived at this stop
           </button>
-          <button type="button" className="btn-quiet" onClick={() => setCheckInOpen(true)}>
+          <button type="button" className="btn-quiet" onClick={handleSimulateDrift}>
             Simulate drift
           </button>
         </div>

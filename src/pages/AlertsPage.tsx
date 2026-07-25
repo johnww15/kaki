@@ -1,12 +1,167 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 import { CaregiverLayout } from '../components/CaregiverLayout';
+import { DeviationMapCard } from '../components/DeviationMapCard';
+
+type Alert = {
+  id: string;
+  detected_at: string;
+  duration_off_route_seconds: number | null;
+  tier2_notified_at: string | null;
+  walk_sessions: { elders: { id: string; name: string; phone: string | null } } | null;
+};
+
+function minutesAgo(iso: string) {
+  return Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+}
 
 export function AlertsPage() {
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    loadAlerts();
+
+    // Realtime alert push: a drift_event created/updated anywhere (e.g. the
+    // elder's own device escalating) should show up here without a manual
+    // refresh. Re-fetching on any change is simpler and safer than patching
+    // the single changed row client-side — payloads don't include the joined
+    // elder/walk_session data this screen needs anyway.
+    const channel = supabase
+      .channel('drift_events_alerts')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'drift_events' }, () => {
+        loadAlerts();
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  async function loadAlerts() {
+    const { data, error } = await supabase
+      .from('drift_events')
+      .select('id, detected_at, duration_off_route_seconds, tier2_notified_at, walk_sessions(elders(id, name, phone))')
+      .eq('tier', 2)
+      .is('resolved_at', null)
+      .order('detected_at', { ascending: false });
+    if (error) setError(error.message);
+    else setAlerts((data as unknown as Alert[]) ?? []);
+  }
+
+  async function handleResolve(alertId: string) {
+    setBusy(true);
+    const { error } = await supabase.from('drift_events').update({ resolved_at: new Date().toISOString() }).eq('id', alertId);
+    if (error) setError(error.message);
+    else await loadAlerts();
+    setBusy(false);
+  }
+
+  // Demo-only: nothing writes a real tier-2 drift_event yet outside the
+  // ElderView "I need help" path, which needs an elder actually paired and
+  // walking. This lets the alert screen itself be exercised/reviewed without
+  // that whole chain — remove once real escalation triggers are routine.
+  async function handleSendTestAlert() {
+    setBusy(true);
+    setError(null);
+
+    const { data: elder, error: elderError } = await supabase.from('elders').select('id').limit(1).maybeSingle();
+    if (elderError || !elder) {
+      setError(elderError?.message ?? 'No elder to attach a test alert to — add one from the Elders tab first.');
+      setBusy(false);
+      return;
+    }
+
+    const { data: route, error: routeError } = await supabase.from('routes').select('id').eq('elder_id', elder.id).maybeSingle();
+    if (routeError || !route) {
+      setError(routeError?.message ?? 'That elder has no route yet — add one from the Routes tab first.');
+      setBusy(false);
+      return;
+    }
+
+    const { data: session, error: sessionError } = await supabase
+      .from('walk_sessions')
+      .insert({ elder_id: elder.id, route_id: route.id })
+      .select('id')
+      .single();
+    if (sessionError || !session) {
+      setError(sessionError?.message ?? 'Could not create test walk session');
+      setBusy(false);
+      return;
+    }
+
+    const { error: eventError } = await supabase.from('drift_events').insert({
+      walk_session_id: session.id,
+      detected_at: new Date(Date.now() - 6 * 60_000).toISOString(),
+      duration_off_route_seconds: 14 * 60,
+      tier: 2,
+      tier1_response: 'help',
+      tier1_responded_at: new Date(Date.now() - 6 * 60_000).toISOString(),
+      tier2_notified_at: new Date().toISOString(),
+    });
+    if (eventError) setError(eventError.message);
+    else await loadAlerts();
+    setBusy(false);
+  }
+
   return (
     <CaregiverLayout active="alerts">
       <div className="page-header">
         <h1>Alerts</h1>
-        <p>Tier 2 quiet alerts land here next.</p>
+        <p>Tier 2 check-ins that need your attention.</p>
       </div>
+
+      {error && <p className="error">{error}</p>}
+
+      {alerts !== null && alerts.length === 0 && (
+        <p className="info" style={{ marginTop: 16 }}>
+          No active alerts.
+        </p>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 16 }}>
+        {(alerts ?? []).map((alert) => {
+          const elder = alert.walk_sessions?.elders;
+          const minutesOff = alert.duration_off_route_seconds ? Math.round(alert.duration_off_route_seconds / 60) : null;
+          return (
+            <div key={alert.id} className="card" style={{ maxWidth: 640 }}>
+              <div className="alert-header">
+                <span className="badge badge-warning">Needs check</span>
+                <span className="alert-timestamp">{minutesAgo(alert.tier2_notified_at ?? alert.detected_at)} MIN AGO</span>
+              </div>
+              <p className="alert-name">{elder?.name ?? 'Unknown elder'}</p>
+              {elder?.phone && <p className="alert-phone">{elder.phone}</p>}
+              <p className="alert-desc">
+                Off {elder?.name ? 'their' : 'the'} usual route{minutesOff ? ` for ${minutesOff} min` : ''}. No response to the
+                check-in.
+              </p>
+
+              <DeviationMapCard />
+
+              <div className="alert-actions">
+                {elder?.phone ? (
+                  <a className="btn-alert-call" href={`tel:${elder.phone}`}>
+                    Call {elder.name}
+                  </a>
+                ) : (
+                  <span className="btn-alert-call" aria-disabled="true" title="No phone number on file for this elder">
+                    Call {elder?.name ?? 'elder'}
+                  </span>
+                )}
+                <button type="button" className="btn-alert-resolve" disabled={busy} onClick={() => handleResolve(alert.id)}>
+                  Mark as resolved
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <button type="button" className="btn-quiet" style={{ marginTop: 24 }} disabled={busy} onClick={handleSendTestAlert}>
+        Send test alert (demo)
+      </button>
     </CaregiverLayout>
   );
 }

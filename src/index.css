@@ -528,3 +528,71 @@ button, input, select, textarea {
 .btn-elder-danger:hover {
   background: var(--color-danger-deep);
 }
+
+/* Screen 4 — caregiver quiet alert (Tier 2). */
+.alert-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.alert-timestamp {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+}
+.alert-name {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--color-ink);
+  margin-bottom: 6px;
+}
+.alert-phone {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--color-muted);
+  margin-bottom: 12px;
+}
+.alert-desc {
+  font-size: 16px;
+  color: var(--color-muted);
+  margin-bottom: 16px;
+}
+.alert-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.btn-alert-call {
+  background: var(--color-brand);
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn-alert-call:hover {
+  background: var(--color-brand-deep);
+}
+.btn-alert-call[aria-disabled='true'] {
+  background: var(--color-taupe);
+  cursor: default;
+  pointer-events: none;
+}
+.btn-alert-resolve {
+  background: transparent;
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  border: 2px solid rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  padding: 10px 20px;
+  cursor: pointer;
+}

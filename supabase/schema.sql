@@ -14,9 +14,12 @@ create table caregivers (
 );
 
 -- Elders: no login. Identified only by id, paired to a device via pairing_tokens.
+-- phone is nullable and caregiver-entered — used for the screen 4 "Call {elder}"
+-- tel: link. Added 2026-07-25; existing live DBs need the migration below.
 create table elders (
   id uuid primary key default gen_random_uuid(),
   name text not null,
+  phone text,
   created_at timestamptz not null default now()
 );
 
@@ -108,6 +111,10 @@ create policy "anon reads elder" on elders
   for select to anon using (true);
 create policy "linked caregiver inserts elder" on elders
   for insert to authenticated with check (true);
+create policy "linked caregiver updates elder" on elders
+  for update using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+  );
 
 -- pairing_tokens: caregiver creates/reads tokens for their own elders; anon can redeem (select+update) by token.
 create policy "caregiver manages own pairing tokens" on pairing_tokens
@@ -139,11 +146,17 @@ create policy "anon reads route_notes" on route_notes
   for select to anon using (true);
 
 -- walk_sessions / drift_events: anon (elder app) can insert/update its own walk;
--- linked caregiver can read/resolve.
+-- linked caregiver can read/resolve, and can also create one for their own
+-- elder (screen 4's "Send test alert" demo trigger; also generally useful
+-- for a caregiver manually logging a concern later). Added 2026-07-25.
 create policy "anon manages walk_sessions" on walk_sessions
   for all to anon using (true) with check (true);
 create policy "caregiver reads walk_sessions" on walk_sessions
   for select using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = walk_sessions.elder_id and ec.caregiver_id = auth.uid())
+  );
+create policy "caregiver creates walk_sessions" on walk_sessions
+  for insert to authenticated with check (
     exists (select 1 from elder_caregivers ec where ec.elder_id = walk_sessions.elder_id and ec.caregiver_id = auth.uid())
   );
 
@@ -151,6 +164,14 @@ create policy "anon manages drift_events" on drift_events
   for all to anon using (true) with check (true);
 create policy "caregiver reads/resolves drift_events" on drift_events
   for select using (
+    exists (
+      select 1 from walk_sessions ws
+      join elder_caregivers ec on ec.elder_id = ws.elder_id
+      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+    )
+  );
+create policy "caregiver creates drift_events" on drift_events
+  for insert to authenticated with check (
     exists (
       select 1 from walk_sessions ws
       join elder_caregivers ec on ec.elder_id = ws.elder_id

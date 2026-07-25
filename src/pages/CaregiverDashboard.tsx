@@ -3,14 +3,17 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 
-type Elder = { id: string; name: string };
+type Elder = { id: string; name: string; phone: string | null };
 
 export function CaregiverDashboard() {
   const { session } = useAuth();
   const [elders, setElders] = useState<Elder[]>([]);
   const [newElderName, setNewElderName] = useState('');
+  const [newElderPhone, setNewElderPhone] = useState('');
   const [pairingLinks, setPairingLinks] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editPhone, setEditPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +22,7 @@ export function CaregiverDashboard() {
   }, []);
 
   async function refreshElders() {
-    const { data, error } = await supabase.from('elders').select('id, name').order('created_at');
+    const { data, error } = await supabase.from('elders').select('id, name, phone').order('created_at');
     if (error) setError(error.message);
     else setElders(data ?? []);
   }
@@ -35,7 +38,9 @@ export function CaregiverDashboard() {
     // as an RLS violation on the INSERT itself. Generating the id client-side and
     // skipping .select() avoids needing the row echoed back.
     const elderId = crypto.randomUUID();
-    const { error: elderError } = await supabase.from('elders').insert({ id: elderId, name: newElderName });
+    const { error: elderError } = await supabase
+      .from('elders')
+      .insert({ id: elderId, name: newElderName, phone: newElderPhone || null });
     if (elderError) {
       setError(elderError.message);
       setBusy(false);
@@ -52,6 +57,35 @@ export function CaregiverDashboard() {
     }
 
     setNewElderName('');
+    setNewElderPhone('');
+    await refreshElders();
+    setBusy(false);
+  }
+
+  function handleStartEdit(elder: Elder) {
+    setEditingId(elder.id);
+    setEditPhone(elder.phone ?? '');
+    setError(null);
+  }
+
+  function handleCancelEdit() {
+    setEditingId(null);
+    setEditPhone('');
+  }
+
+  async function handleSaveEdit(elderId: string) {
+    setError(null);
+    setBusy(true);
+
+    const { error } = await supabase.from('elders').update({ phone: editPhone || null }).eq('id', elderId);
+    if (error) {
+      setError(error.message);
+      setBusy(false);
+      return;
+    }
+
+    setEditingId(null);
+    setEditPhone('');
     await refreshElders();
     setBusy(false);
   }
@@ -88,7 +122,35 @@ export function CaregiverDashboard() {
       <ul style={{ listStyle: 'none', padding: 0, margin: '16px 0 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
         {elders.map((elder) => (
           <li key={elder.id} className="card">
-            <p>{elder.name}</p>
+            <p style={{ fontWeight: 600 }}>{elder.name}</p>
+
+            {editingId === elder.id ? (
+              <div className="link-row" style={{ marginBottom: 12 }}>
+                <input
+                  type="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="+65 9123 4567"
+                  style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 1 }}
+                />
+                <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleSaveEdit(elder.id)}>
+                  Save
+                </button>
+                <button type="button" className="btn-link" onClick={handleCancelEdit}>
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="link-row" style={{ marginBottom: 12 }}>
+                <span className="info" style={{ flex: 1 }}>
+                  {elder.phone ?? 'No phone number on file'}
+                </span>
+                <button type="button" className="btn-link" onClick={() => handleStartEdit(elder)}>
+                  Edit
+                </button>
+              </div>
+            )}
+
             <button type="button" className="btn" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
               Generate pairing link
             </button>
@@ -117,6 +179,10 @@ export function CaregiverDashboard() {
         <label className="field">
           <span>New elder's name</span>
           <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Phone (optional)</span>
+          <input type="tel" value={newElderPhone} onChange={(e) => setNewElderPhone(e.target.value)} placeholder="+65 9123 4567" />
         </label>
         <button type="submit" className="btn" disabled={busy}>
           Add elder
