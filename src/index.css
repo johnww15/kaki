@@ -17,6 +17,8 @@
   --color-brand: #1FBBB0;
   --color-sage: #9DB88F;
   --color-coral: #F9866B;
+  --color-danger: #E5484D;
+  --color-danger-deep: #C93338;
   --color-success-bg: #E3ECDA;
   --color-success-text: #3F5A38;
   --color-warning-bg: #F6E4C9;
@@ -438,4 +440,91 @@ button, input, select, textarea {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
+}
+
+/* Screen 3 — gentle check-in (Tier 1). Oversized CTAs per README's
+   elder-accessibility rule (24px+, never smaller on elder-facing screens). */
+.checkin-headline {
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.2;
+}
+.checkin-subline {
+  font-size: 22px;
+  color: var(--color-muted);
+}
+.checkin-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.btn-elder-danger {
+  width: 100%;
+  background: var(--color-danger);
+  color: #000;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  border: none;
+  border-radius: 14px;
+  padding: 20px;
+  cursor: pointer;
+}
+
+/* Slide-to-confirm for "Yes, I'm fine" — deliberate drag rather than a single
+   tap, so a stray touch can't wrongly dismiss a real drift check-in. */
+.slider-track {
+  position: relative;
+  width: 100%;
+  height: 68px;
+  border-radius: 14px;
+  border: 2px solid var(--color-brand);
+  background: transparent;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.slider-track.confirmed {
+  border-color: var(--color-brand-deep);
+}
+.slider-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 64px;
+  color: var(--color-brand);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 17px;
+  text-align: center;
+  pointer-events: none;
+}
+.slider-track.confirmed .slider-label {
+  color: var(--color-brand-deep);
+}
+.slider-thumb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  background: var(--color-brand);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 20px;
+  cursor: grab;
+  touch-action: none;
+}
+.slider-thumb:active {
+  cursor: grabbing;
+}
+.btn-elder-danger:hover {
+  background: var(--color-danger-deep);
 }

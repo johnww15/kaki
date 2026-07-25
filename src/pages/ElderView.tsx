@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { getPairedElderId } from '../lib/elder';
+import { CheckInScreen } from '../components/CheckInScreen';
 
 type RouteNote = { id: string; step_order: number; landmark: string; instruction: string };
 
@@ -17,6 +18,7 @@ export function ElderView() {
   const [routeName, setRouteName] = useState<string | null>(null);
   const [notes, setNotes] = useState<RouteNote[] | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
+  const [checkInOpen, setCheckInOpen] = useState(false);
 
   useEffect(() => {
     if (!elderId) return;
@@ -88,6 +90,19 @@ export function ElderView() {
     );
   }
 
+  if (checkInOpen) {
+    return (
+      <CheckInScreen
+        onFine={() => setCheckInOpen(false)}
+        // Tapping "I need help" — like an unanswered check-in — escalates to
+        // Tier 2 (caregiver alert) once the drift-detection/escalation tickets
+        // wire that up. Per README, the elder's phone shows nothing further
+        // either way, so dismissing here is the correct end state for now.
+        onNeedHelp={() => setCheckInOpen(false)}
+      />
+    );
+  }
+
   const current = notes[stepIndex];
 
   return (
@@ -111,11 +126,16 @@ export function ElderView() {
             <span key={note.id} className={`step-dot${i === stepIndex ? ' active' : ''}`} />
           ))}
         </div>
-        {/* Manual advance stands in for GPS-triggered progression until the
-            mockGpsFeed/real-GPS ticket wires automatic step advancement. */}
-        <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
-          I've arrived at this stop
-        </button>
+        {/* Manual advance/drift-trigger stand in for GPS until the
+            mockGpsFeed/real-GPS/drift-detection tickets wire this for real. */}
+        <div style={{ display: 'flex', gap: 20 }}>
+          <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
+            I've arrived at this stop
+          </button>
+          <button type="button" className="btn-quiet" onClick={() => setCheckInOpen(true)}>
+            Simulate drift
+          </button>
+        </div>
       </div>
     </section>
   );
