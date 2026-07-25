@@ -33,38 +33,40 @@ export function CaregiverLogin() {
   }
 
   return (
-    <section id="login">
-      <h1>Kaki — caregiver {mode === 'signin' ? 'sign in' : 'sign up'}</h1>
-      <form onSubmit={handleSubmit}>
-        {mode === 'signup' && (
-          <label>
-            Name
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} required />
+    <section id="login" className="page">
+      <div className="card stack">
+        <h1>Kaki — caregiver {mode === 'signin' ? 'sign in' : 'sign up'}</h1>
+        <form onSubmit={handleSubmit}>
+          {mode === 'signup' && (
+            <label className="field">
+              <span>Name</span>
+              <input type="text" value={name} onChange={(e) => setName(e.target.value)} required />
+            </label>
+          )}
+          <label className="field">
+            <span>Email</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </label>
-        )}
-        <label>
-          Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            minLength={6}
-            required
-          />
-        </label>
-        {error && <p className="error">{error}</p>}
-        {info && <p className="info">{info}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Sign up'}
+          <label className="field">
+            <span>Password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              minLength={6}
+              required
+            />
+          </label>
+          {error && <p className="error">{error}</p>}
+          {info && <p className="info">{info}</p>}
+          <button type="submit" className="btn" disabled={busy}>
+            {busy ? 'Working…' : mode === 'signin' ? 'Sign in' : 'Sign up'}
+          </button>
+        </form>
+        <button type="button" className="btn-link" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
+          {mode === 'signin' ? 'Need an account? Sign up' : 'Have an account? Sign in'}
         </button>
-      </form>
-      <button type="button" className="link" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
-        {mode === 'signin' ? 'Need an account? Sign up' : 'Have an account? Sign in'}
-      </button>
+      </div>
     </section>
   );
 }

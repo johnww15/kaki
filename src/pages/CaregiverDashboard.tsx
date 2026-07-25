@@ -9,6 +9,7 @@ export function CaregiverDashboard() {
   const [elders, setElders] = useState<Elder[]>([]);
   const [newElderName, setNewElderName] = useState('');
   const [pairingLinks, setPairingLinks] = useState<Record<string, string>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -69,44 +70,63 @@ export function CaregiverDashboard() {
     setBusy(false);
   }
 
+  async function handleCopyLink(elderId: string, link: string) {
+    await navigator.clipboard.writeText(link);
+    setCopiedId(elderId);
+    setTimeout(() => setCopiedId((current) => (current === elderId ? null : current)), 1500);
+  }
+
   return (
-    <section id="dashboard">
-      <h1>Caregiver dashboard</h1>
-      <p>Signed in as {session?.user.email}</p>
-      <button type="button" onClick={signOut}>
-        Sign out
-      </button>
-
-      <h2>Elders</h2>
-      {error && <p className="error">{error}</p>}
-      <ul>
-        {elders.map((elder) => (
-          <li key={elder.id}>
-            {elder.name}
-            <button type="button" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
-              Generate pairing link
-            </button>
-            {pairingLinks[elder.id] && (
-              <p>
-                Pairing link (single use, expires in 7 days):{' '}
-                <a href={pairingLinks[elder.id]}>{pairingLinks[elder.id]}</a>
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      <form onSubmit={handleAddElder}>
-        <label>
-          New elder's name
-          <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
-        </label>
-        <button type="submit" disabled={busy}>
-          Add elder
+    <section id="dashboard" className="page">
+      <div className="card stack" style={{ maxWidth: 560 }}>
+        <h1>Caregiver dashboard</h1>
+        <p className="info">Signed in as {session?.user.email}</p>
+        <button type="button" className="btn-link" onClick={signOut}>
+          Sign out
         </button>
-      </form>
 
-      <p>Route notes and alerts land here next.</p>
+        <h2>Elders</h2>
+        {error && <p className="error">{error}</p>}
+        <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {elders.map((elder) => (
+            <li key={elder.id} className="card">
+              <p>{elder.name}</p>
+              <button type="button" className="btn" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
+                Generate pairing link
+              </button>
+              {pairingLinks[elder.id] && (
+                <div>
+                  <span className="mono-label">Pairing link</span>
+                  <div className="link-row">
+                    <span className="link-text" title={pairingLinks[elder.id]}>
+                      {pairingLinks[elder.id]}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => handleCopyLink(elder.id, pairingLinks[elder.id])}
+                    >
+                      {copiedId === elder.id ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        <form onSubmit={handleAddElder}>
+          <label className="field">
+            <span>New elder's name</span>
+            <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
+          </label>
+          <button type="submit" className="btn" disabled={busy}>
+            Add elder
+          </button>
+        </form>
+
+        <p className="info">Route notes and alerts land here next.</p>
+      </div>
     </section>
   );
 }

@@ -59,7 +59,7 @@ export function ElderPair() {
   if (status === 'done') return <Navigate to="/elder" replace />;
 
   return (
-    <section id="elder-pair">
+    <section id="elder-pair" className="page elder-scale">
       <h1>Kaki</h1>
       {status === 'checking' && <p>Pairing this device…</p>}
       {status === 'error' && <p className="error">{error}</p>}

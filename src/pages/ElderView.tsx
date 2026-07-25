@@ -18,7 +18,7 @@ export function ElderView() {
 
   if (!elderId) {
     return (
-      <section id="elder">
+      <section id="elder" className="page elder-scale">
         <h1>Kaki</h1>
         <p>This device isn't paired yet — ask your caregiver for a pairing link.</p>
       </section>
@@ -26,7 +26,7 @@ export function ElderView() {
   }
 
   return (
-    <section id="elder">
+    <section id="elder" className="page elder-scale">
       <h1>Kaki</h1>
       <p>Hi{name ? `, ${name}` : ''}. Walking instructions land here next.</p>
     </section>
