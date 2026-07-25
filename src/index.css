@@ -1,13 +1,20 @@
 /* Design tokens — from SHINE-tracker/starting/README.md "Design Tokens" section (final-intent, not placeholder). */
 :root {
   --color-surface: #ffffff;
-  --color-sand: #F1E6D3;
-  --color-sand-light: #F6EFE2;
-  --color-sand-tint: #EDE3D0;
-  --color-ink: #33291F;
+  /* --color-ink, --color-brand, --color-brand-deep, --color-bg*, and
+     --color-avatar-bg were swapped to a cool turquoise-neutral palette (2026-07-25)
+     in place of the README's warm terracotta/sand — see DECISIONS.md.
+     --color-brand-deep is a derived darker shade of the sourced turquoise
+     (~78% brightness); --color-bg* are a cool gray-mint, not sourced from
+     any reference, chosen so the warm sand background wouldn't clash with
+     the new turquoise accent. */
+  --color-bg: #EEF3F2;
+  --color-bg-light: #F6F9F8;
+  --color-bg-tint: #E3ECEA;
+  --color-ink: #4E4E4E;
   --color-muted: #8A7F6D;
-  --color-terracotta-deep: #8C4630;
-  --color-terracotta: #C1613B;
+  --color-brand-deep: #189189;
+  --color-brand: #1FBBB0;
   --color-sage: #9DB88F;
   --color-coral: #F9866B;
   --color-success-bg: #E3ECDA;
@@ -15,7 +22,7 @@
   --color-warning-bg: #F6E4C9;
   --color-warning-text: #7A4A1E;
   --color-taupe: #C9BBA0;
-  --color-avatar-bg: #E7D9C4;
+  --color-avatar-bg: #D9EFEC;
 
   --border-hairline: rgba(0, 0, 0, 0.08);
 
@@ -38,7 +45,7 @@
 body {
   margin: 0;
   font-family: var(--font-display);
-  background: var(--color-sand);
+  background: var(--color-bg);
   color: var(--color-ink);
 }
 
@@ -122,7 +129,7 @@ button, input, select, textarea {
   color: var(--color-muted);
 }
 .field input {
-  background: var(--color-sand-light);
+  background: var(--color-bg-light);
   border: none;
   border-radius: var(--radius-btn-sm);
   padding: 12px 14px;
@@ -130,7 +137,7 @@ button, input, select, textarea {
   color: var(--color-ink);
 }
 .field input:focus {
-  outline: 2px solid var(--color-terracotta);
+  outline: 2px solid var(--color-brand);
   outline-offset: 1px;
 }
 
@@ -143,11 +150,11 @@ button, input, select, textarea {
   padding: 12px 20px;
   cursor: pointer;
   color: #fff;
-  background: var(--color-terracotta);
+  background: var(--color-brand);
   transition: background 120ms ease;
 }
 .btn:hover {
-  background: var(--color-terracotta-deep);
+  background: var(--color-brand-deep);
 }
 .btn:disabled {
   opacity: 0.6;
@@ -157,7 +164,7 @@ button, input, select, textarea {
 .btn-link {
   background: none;
   border: none;
-  color: var(--color-terracotta-deep);
+  color: var(--color-brand-deep);
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
@@ -182,7 +189,7 @@ button, input, select, textarea {
 .link-text {
   font-family: var(--font-mono);
   font-size: 13px;
-  color: var(--color-terracotta-deep);
+  color: var(--color-brand-deep);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -228,7 +235,7 @@ button, input, select, textarea {
 .topbar {
   height: 52px;
   flex-shrink: 0;
-  background: var(--color-terracotta-deep);
+  background: var(--color-brand-deep);
   color: #fff;
   display: flex;
   align-items: center;
@@ -255,7 +262,7 @@ button, input, select, textarea {
   height: 28px;
   border-radius: 50%;
   background: var(--color-avatar-bg);
-  color: var(--color-terracotta-deep);
+  color: var(--color-brand-deep);
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 12px;
@@ -274,7 +281,7 @@ button, input, select, textarea {
 .sidebar {
   width: 220px;
   flex-shrink: 0;
-  background: var(--color-terracotta-deep);
+  background: var(--color-brand-deep);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
@@ -295,15 +302,15 @@ button, input, select, textarea {
   font-size: 10px;
 }
 .nav-item.active {
-  background: rgba(193, 97, 59, 0.28);
-  border-left: 2px solid var(--color-terracotta);
+  background: rgba(31, 187, 176, 0.28);
+  border-left: 2px solid var(--color-brand);
   color: #fff;
   padding-left: 10px;
 }
 
 .shell-content {
   flex: 1;
-  background: var(--color-sand);
+  background: var(--color-bg);
   padding: 32px;
   overflow: auto;
 }
@@ -391,7 +398,7 @@ button, input, select, textarea {
 .walk-arrow {
   font-size: 72px;
   font-weight: 700;
-  color: var(--color-terracotta);
+  color: var(--color-brand);
   line-height: 1;
 }
 .walk-instruction {
@@ -413,13 +420,13 @@ button, input, select, textarea {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  /* README specs inactive dots as --color-sand, but that's the exact page
-     background on this full-bleed phone screen — invisible in practice.
-     Taupe keeps the same "quiet/inactive" intent while staying visible. */
+  /* README specs inactive dots as the page background color, which is
+     invisible against itself on this full-bleed phone screen. Taupe keeps
+     the same "quiet/inactive" intent while staying visible. */
   background: var(--color-taupe);
 }
 .step-dot.active {
-  background: var(--color-terracotta);
+  background: var(--color-brand);
 }
 
 .btn-quiet {

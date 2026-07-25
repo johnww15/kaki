@@ -125,7 +125,7 @@ export function RoutesPage() {
           <select
             value={selectedElderId ?? ''}
             onChange={(e) => setSelectedElderId(e.target.value)}
-            style={{ background: 'var(--color-sand-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15 }}
+            style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15 }}
           >
             {elders.map((elder) => (
               <option key={elder.id} value={elder.id}>

@@ -15,7 +15,7 @@ export function RouteMapCard({ stopCount }: { stopCount: number }) {
   return (
     <div className="card">
       <svg viewBox="0 0 360 240" width="100%" role="img" aria-label="Abstract route map">
-        <ellipse cx="150" cy="130" rx="90" ry="60" fill="var(--color-sand-tint)" opacity="0.6" />
+        <ellipse cx="150" cy="130" rx="90" ry="60" fill="var(--color-bg-tint)" opacity="0.6" />
         <path d={ROAD_PATH} fill="none" stroke="var(--color-taupe)" strokeWidth="6" strokeLinecap="round" />
 
         {markers.map((m, i) => (
@@ -34,9 +34,9 @@ export function RouteMapCard({ stopCount }: { stopCount: number }) {
           </g>
         ))}
 
-        <circle cx="30" cy="210" r="10" fill="none" stroke="var(--color-terracotta)" strokeWidth="1.5" strokeDasharray="3 3" />
-        <circle cx="30" cy="210" r="6" fill="var(--color-terracotta)" />
-        <text x="30" y="228" fontFamily="var(--font-mono)" fontSize="10" fill="var(--color-terracotta-deep)" textAnchor="middle">
+        <circle cx="30" cy="210" r="10" fill="none" stroke="var(--color-brand)" strokeWidth="1.5" strokeDasharray="3 3" />
+        <circle cx="30" cy="210" r="6" fill="var(--color-brand)" />
+        <text x="30" y="228" fontFamily="var(--font-mono)" fontSize="10" fill="var(--color-brand-deep)" textAnchor="middle">
           START
         </text>
       </svg>
