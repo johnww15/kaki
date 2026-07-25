@@ -710,3 +710,14 @@ button, input, select, textarea {
   font-size: 13px;
   color: var(--color-muted);
 }
+
+/* Caregiver-only consolidated stats row above the day-by-day list. */
+.diary-stats {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink);
+  padding: 14px 16px;
+  background: var(--color-bg-tint);
+  border-radius: var(--radius-card);
+}

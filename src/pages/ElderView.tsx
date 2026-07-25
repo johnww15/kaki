@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
 import { CheckInScreen } from '../components/CheckInScreen';
 
@@ -87,16 +87,27 @@ export function ElderView() {
   // guarded by walkSessionId/notes not changing again after arrival.
   useEffect(() => {
     if (!walkSessionId || !notes || notes.length === 0 || stepIndex < notes.length) return;
-    // Supabase's query builder is a lazy thenable — the request is only
-    // actually sent once something calls .then() on it. A bare
-    // `supabase.from(...).update(...)` statement with no .then()/await
-    // silently never fires at all. Always consume the result, even here
-    // where there's nothing to react to.
-    supabase
-      .from('walk_sessions')
-      .update({ ended_at: new Date().toISOString(), status: 'completed' })
-      .eq('id', walkSessionId)
-      .then(() => {});
+    // A normal supabase-js call here is a plain fetch — if the elder
+    // reloads/closes the page right after arriving, the browser can abort
+    // that in-flight request before it lands, permanently stranding the
+    // walk as "In progress" in the diary even though it really finished
+    // (reproduced directly: immediate reload loses it, a couple seconds'
+    // delay doesn't). `keepalive: true` is the browser's own mechanism for
+    // "finish this request even if the page is being torn down right now"
+    // — built for exactly this (same trick as analytics beacons) — so hit
+    // PostgREST directly instead of through the query builder, which has no
+    // way to pass fetch options through.
+    fetch(`${supabaseUrl}/rest/v1/walk_sessions?id=eq.${walkSessionId}`, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({ ended_at: new Date().toISOString(), status: 'completed' }),
+    }).catch(() => {});
     // Walk is over — clear the resume pointer so the next load asks to
     // start fresh instead of resuming a finished walk.
     clearWalkSession();

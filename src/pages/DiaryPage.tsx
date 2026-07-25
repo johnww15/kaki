@@ -6,6 +6,29 @@ import { loadDiaryRows, type DiaryRow } from '../lib/diary';
 
 type Elder = { id: string; name: string };
 
+// Consolidated counts above the day-by-day list — computed from the same
+// rows loadDiaryRows already fetched, no separate query. Caregiver-only:
+// the elder's own diary (ElderDiary) stays the simple flat list per README's
+// lower-stakes personal-view framing for that screen.
+function DiaryStats({ rows }: { rows: DiaryRow[] }) {
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const thisWeek = rows.filter((row) => new Date(row.started_at).getTime() >= sevenDaysAgo);
+
+  if (thisWeek.length === 0) {
+    return <p className="info">No walks logged this week.</p>;
+  }
+
+  const clean = thisWeek.filter((row) => row.driftCount === 0).length;
+  const withCheckins = thisWeek.length - clean;
+
+  return (
+    <p className="diary-stats">
+      {thisWeek.length} walk{thisWeek.length === 1 ? '' : 's'} this week · {clean} clean · {withCheckins} with check-in
+      {withCheckins === 1 ? '' : 's'}
+    </p>
+  );
+}
+
 export function DiaryPage() {
   const [elders, setElders] = useState<Elder[]>([]);
   const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
@@ -62,8 +85,17 @@ export function DiaryPage() {
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
 
       {selectedElderId && (
-        <div className="card" style={{ maxWidth: 500, marginTop: 16 }}>
-          {rows === null ? <p className="info">Loading…</p> : <DiaryList rows={rows} />}
+        <div style={{ maxWidth: 500, marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {rows === null ? (
+            <p className="info">Loading…</p>
+          ) : (
+            <>
+              <DiaryStats rows={rows} />
+              <div className="card">
+                <DiaryList rows={rows} />
+              </div>
+            </>
+          )}
         </div>
       )}
     </CaregiverLayout>
