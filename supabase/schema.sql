@@ -62,6 +62,21 @@ create table route_notes (
   created_at timestamptz not null default now()
 );
 
+-- A pending GPS recording, not yet a usable route — see SHINE-tracker/GPS.md.
+-- Created by whoever (caregiver or elder device) starts a "record my walk"
+-- session; path is a GeoJSON LineString ({type, coordinates: [[lng,lat],...]},
+-- note the GeoJSON lng/lat order — opposite of applies_near_lat/lng above).
+-- A caregiver later "promotes" this into a real routes row (path copied
+-- across) once they've added route_notes to it; a route with no notes isn't
+-- considered usable/walkable yet. This table can then be deleted, or left
+-- for the caregiver to delete manually later.
+create table route_recordings (
+  id uuid primary key default gen_random_uuid(),
+  elder_id uuid not null references elders(id) on delete cascade,
+  path jsonb not null default '{"type": "LineString", "coordinates": []}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
 -- One walk = one traversal of a route by the elder.
 create table walk_sessions (
   id uuid primary key default gen_random_uuid(),
@@ -91,6 +106,7 @@ alter table elder_caregivers enable row level security;
 alter table pairing_tokens enable row level security;
 alter table routes enable row level security;
 alter table route_notes enable row level security;
+alter table route_recordings enable row level security;
 alter table walk_sessions enable row level security;
 alter table drift_events enable row level security;
 
@@ -144,6 +160,17 @@ create policy "caregiver manages route_notes" on route_notes
   );
 create policy "anon reads route_notes" on route_notes
   for select to anon using (true);
+
+-- route_recordings: same anon/caregiver split as walk_sessions/drift_events
+-- below — anon (elder device) has no login so can't be scoped tighter than
+-- "any anon request," caregiver access is scoped via elder_caregivers same
+-- as everywhere else.
+create policy "anon manages route_recordings" on route_recordings
+  for all to anon using (true) with check (true);
+create policy "caregiver manages route_recordings" on route_recordings
+  for all using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = route_recordings.elder_id and ec.caregiver_id = auth.uid())
+  );
 
 -- walk_sessions / drift_events: anon (elder app) can insert/update its own walk;
 -- linked caregiver can read/resolve, and can also create one for their own
