@@ -2,18 +2,50 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { getPairedElderId } from '../lib/elder';
 
+type RouteNote = { id: string; step_order: number; landmark: string; instruction: string };
+
+function arrowFor(instruction: string) {
+  const lower = instruction.toLowerCase();
+  if (lower.includes('left')) return '←';
+  if (lower.includes('right')) return '→';
+  return '↑';
+}
+
 export function ElderView() {
   const elderId = getPairedElderId();
   const [name, setName] = useState<string | null>(null);
+  const [routeName, setRouteName] = useState<string | null>(null);
+  const [notes, setNotes] = useState<RouteNote[] | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
 
   useEffect(() => {
     if (!elderId) return;
+
     supabase
       .from('elders')
       .select('name')
       .eq('id', elderId)
       .single()
       .then(({ data }) => setName(data?.name ?? null));
+
+    supabase
+      .from('routes')
+      .select('id, name')
+      .eq('elder_id', elderId)
+      .maybeSingle()
+      .then(({ data: route }) => {
+        if (!route) {
+          setNotes([]);
+          return;
+        }
+        setRouteName(route.name);
+        supabase
+          .from('route_notes')
+          .select('id, step_order, landmark, instruction')
+          .eq('route_id', route.id)
+          .order('step_order')
+          .then(({ data }) => setNotes(data ?? []));
+      });
   }, [elderId]);
 
   if (!elderId) {
@@ -25,10 +57,66 @@ export function ElderView() {
     );
   }
 
+  if (notes === null) {
+    return (
+      <section id="elder" className="page elder-scale">
+        <h1>Kaki</h1>
+        <p>Loading…</p>
+      </section>
+    );
+  }
+
+  if (notes.length === 0) {
+    return (
+      <section id="elder" className="page elder-scale">
+        <h1>Kaki</h1>
+        <p>Hi{name ? `, ${name}` : ''}. No route set up yet — ask your caregiver to add one.</p>
+      </section>
+    );
+  }
+
+  if (stepIndex >= notes.length) {
+    return (
+      <section id="elder" className="phone-screen elder-scale">
+        <div />
+        <div className="walk-middle">
+          <p className="walk-instruction">You've arrived!</p>
+          <p className="walk-landmark">Nice walk, {name ?? 'there'}.</p>
+        </div>
+        <div />
+      </section>
+    );
+  }
+
+  const current = notes[stepIndex];
+
   return (
-    <section id="elder" className="page elder-scale">
-      <h1>Kaki</h1>
-      <p>Hi{name ? `, ${name}` : ''}. Walking instructions land here next.</p>
+    <section id="elder" className="phone-screen">
+      <div className="walk-top">
+        <span className="walk-progress-label">
+          Stop {stepIndex + 1} of {notes.length}
+        </span>
+        {routeName && <span className="walk-route-name">{routeName}</span>}
+      </div>
+
+      <div className="walk-middle">
+        <span className="walk-arrow">{arrowFor(current.instruction)}</span>
+        <p className="walk-instruction">{current.instruction}</p>
+        <p className="walk-landmark">{current.landmark}</p>
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+        <div className="step-dots">
+          {notes.map((note, i) => (
+            <span key={note.id} className={`step-dot${i === stepIndex ? ' active' : ''}`} />
+          ))}
+        </div>
+        {/* Manual advance stands in for GPS-triggered progression until the
+            mockGpsFeed/real-GPS ticket wires automatic step advancement. */}
+        <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
+          I've arrived at this stop
+        </button>
+      </div>
     </section>
   );
 }

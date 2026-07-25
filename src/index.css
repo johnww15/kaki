@@ -349,3 +349,86 @@ button, input, select, textarea {
 .step-list li:last-child {
   border-bottom: none;
 }
+
+/* Elder full-screen phone shell — README: "template for all elder-facing
+   'in motion' screens" (walking, check-in, diary all share this frame). */
+.phone-screen {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 48px 32px;
+  box-sizing: border-box;
+  text-align: center;
+  gap: 32px;
+}
+
+.walk-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.walk-progress-label {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--color-taupe);
+}
+.walk-route-name {
+  font-size: 15px;
+  color: var(--color-muted);
+}
+
+.walk-middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.walk-arrow {
+  font-size: 72px;
+  font-weight: 700;
+  color: var(--color-terracotta);
+  line-height: 1;
+}
+.walk-instruction {
+  font-size: 44px;
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.2;
+}
+.walk-landmark {
+  font-size: 22px;
+  color: var(--color-muted);
+}
+
+.step-dots {
+  display: flex;
+  gap: 8px;
+}
+.step-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  /* README specs inactive dots as --color-sand, but that's the exact page
+     background on this full-bleed phone screen — invisible in practice.
+     Taupe keeps the same "quiet/inactive" intent while staying visible. */
+  background: var(--color-taupe);
+}
+.step-dot.active {
+  background: var(--color-terracotta);
+}
+
+.btn-quiet {
+  background: none;
+  border: none;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
