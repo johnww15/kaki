@@ -30,26 +30,29 @@ export function ElderPair() {
       setStatus('error');
       return;
     }
-    if (pairing.redeemed_at) {
-      setError('This pairing link was already used — ask your caregiver for a new one.');
-      setStatus('error');
-      return;
-    }
-    if (new Date(pairing.expires_at) < new Date()) {
-      setError('This pairing link expired — ask your caregiver for a new one.');
-      setStatus('error');
-      return;
-    }
 
-    const { error: redeemError } = await supabase
-      .from('pairing_tokens')
-      .update({ redeemed_at: new Date().toISOString() })
-      .eq('token', token)
-      .is('redeemed_at', null);
-    if (redeemError) {
-      setError(redeemError.message);
-      setStatus('error');
-      return;
+    // Once claimed, a pairing link is durable — reopening it (new device,
+    // browser data cleared, phone reset) re-pairs the same elder rather than
+    // being rejected as "already used." The expiry only gates a link that's
+    // never been claimed at all, so a stale unopened invite can't dangle
+    // forever; once claimed, that time limit no longer applies.
+    if (!pairing.redeemed_at) {
+      if (new Date(pairing.expires_at) < new Date()) {
+        setError('This pairing link expired — ask your caregiver for a new one.');
+        setStatus('error');
+        return;
+      }
+
+      const { error: redeemError } = await supabase
+        .from('pairing_tokens')
+        .update({ redeemed_at: new Date().toISOString() })
+        .eq('token', token)
+        .is('redeemed_at', null);
+      if (redeemError) {
+        setError(redeemError.message);
+        setStatus('error');
+        return;
+      }
     }
 
     localStorage.setItem(ELDER_ID_KEY, pairing.elder_id);

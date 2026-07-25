@@ -97,6 +97,74 @@ button, input, select, textarea {
   padding: 20px;
 }
 
+/* Compact variant of .card for the Elders list — smaller padding so more
+   elders fit in view at once without scrolling. */
+.elder-card {
+  background: var(--color-surface);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-hairline);
+  padding: 12px 16px;
+}
+.elder-card p {
+  margin: 0 0 8px;
+}
+
+/* Add-elder fields lay out side by side when there's room, wrap to stacked
+   on narrower screens — no media query needed, flex-wrap handles both. */
+.elder-form-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+.elder-form-fields .field {
+  flex: 1 1 220px;
+  margin-bottom: 0;
+}
+.elder-form-fields button {
+  flex-shrink: 0;
+}
+
+/* Elder cards flow into as many columns as the screen width allows, down to
+   a single column on narrow screens — auto-fill handles this responsively
+   without a media query. */
+.elder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin: 16px 0 0;
+  list-style: none;
+}
+.route-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  background: var(--color-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  padding: 14px 16px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.route-item.active {
+  border-color: var(--color-brand);
+}
+
 .page {
   min-height: 100svh;
   display: flex;
@@ -471,6 +539,22 @@ button, input, select, textarea {
   border-radius: 14px;
   padding: 20px;
   cursor: pointer;
+}
+
+.btn-elder-primary {
+  width: 100%;
+  background: var(--color-brand);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  border: none;
+  border-radius: 14px;
+  padding: 20px;
+  cursor: pointer;
+}
+.btn-elder-primary:hover {
+  background: var(--color-brand-deep);
 }
 
 /* Slide-to-confirm for "Yes, I'm fine" — deliberate drag rather than a single

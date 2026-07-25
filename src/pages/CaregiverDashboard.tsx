@@ -94,6 +94,30 @@ export function CaregiverDashboard() {
     setError(null);
     setBusy(true);
 
+    // Pairing links are durable once claimed (see ElderPair.tsx) — reuse the
+    // elder's existing usable token instead of minting a new one every click,
+    // so re-showing the link for a device that lost its pairing is the same
+    // link as before, not a fresh one that orphans the old device's pairing.
+    const { data: existing, error: existingError } = await supabase
+      .from('pairing_tokens')
+      .select('token, expires_at, redeemed_at')
+      .eq('elder_id', elderId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existingError) {
+      setError(existingError.message);
+      setBusy(false);
+      return;
+    }
+
+    const stillUsable = existing && (existing.redeemed_at || new Date(existing.expires_at) > new Date());
+    if (stillUsable) {
+      setPairingLinks((prev) => ({ ...prev, [elderId]: `${window.location.origin}/elder/pair/${existing.token}` }));
+      setBusy(false);
+      return;
+    }
+
     const { data, error } = await supabase.from('pairing_tokens').insert({ elder_id: elderId }).select('token').single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create pairing link');
@@ -119,13 +143,30 @@ export function CaregiverDashboard() {
       </div>
 
       {error && <p className="error">{error}</p>}
-      <ul style={{ listStyle: 'none', padding: 0, margin: '16px 0 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+
+      <form onSubmit={handleAddElder} className="card" style={{ marginTop: 16 }}>
+        <div className="elder-form-fields">
+          <label className="field">
+            <span>New elder's name</span>
+            <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
+          </label>
+          <label className="field">
+            <span>Phone (optional)</span>
+            <input type="tel" value={newElderPhone} onChange={(e) => setNewElderPhone(e.target.value)} placeholder="+65 9123 4567" />
+          </label>
+          <button type="submit" className="btn" disabled={busy}>
+            Add elder
+          </button>
+        </div>
+      </form>
+
+      <ul className="elder-grid">
         {elders.map((elder) => (
-          <li key={elder.id} className="card">
+          <li key={elder.id} className="elder-card">
             <p style={{ fontWeight: 600 }}>{elder.name}</p>
 
             {editingId === elder.id ? (
-              <div className="link-row" style={{ marginBottom: 12 }}>
+              <div className="link-row" style={{ marginBottom: 8 }}>
                 <input
                   type="tel"
                   value={editPhone}
@@ -141,7 +182,7 @@ export function CaregiverDashboard() {
                 </button>
               </div>
             ) : (
-              <div className="link-row" style={{ marginBottom: 12 }}>
+              <div className="link-row" style={{ marginBottom: 8 }}>
                 <span className="info" style={{ flex: 1 }}>
                   {elder.phone ?? 'No phone number on file'}
                 </span>
@@ -151,8 +192,8 @@ export function CaregiverDashboard() {
               </div>
             )}
 
-            <button type="button" className="btn" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
-              Generate pairing link
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
+              Get pairing link
             </button>
             {pairingLinks[elder.id] && (
               <div>
@@ -174,20 +215,6 @@ export function CaregiverDashboard() {
           </li>
         ))}
       </ul>
-
-      <form onSubmit={handleAddElder} className="card" style={{ marginTop: 16, maxWidth: 400 }}>
-        <label className="field">
-          <span>New elder's name</span>
-          <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
-        </label>
-        <label className="field">
-          <span>Phone (optional)</span>
-          <input type="tel" value={newElderPhone} onChange={(e) => setNewElderPhone(e.target.value)} placeholder="+65 9123 4567" />
-        </label>
-        <button type="submit" className="btn" disabled={busy}>
-          Add elder
-        </button>
-      </form>
     </CaregiverLayout>
   );
 }

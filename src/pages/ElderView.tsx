@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { getPairedElderId } from '../lib/elder';
+import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
 import { CheckInScreen } from '../components/CheckInScreen';
 
+type Route = { id: string; name: string };
 type RouteNote = { id: string; step_order: number; landmark: string; instruction: string };
 
 function arrowFor(instruction: string) {
@@ -16,6 +17,7 @@ function arrowFor(instruction: string) {
 export function ElderView() {
   const elderId = getPairedElderId();
   const [name, setName] = useState<string | null>(null);
+  const [routes, setRoutes] = useState<Route[] | null>(null);
   const [routeId, setRouteId] = useState<string | null>(null);
   const [routeName, setRouteName] = useState<string | null>(null);
   const [notes, setNotes] = useState<RouteNote[] | null>(null);
@@ -23,7 +25,8 @@ export function ElderView() {
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [driftEventId, setDriftEventId] = useState<string | null>(null);
   const [walkSessionId, setWalkSessionId] = useState<string | null>(null);
-  const walkSessionCreating = useRef(false);
+  const [walkStarted, setWalkStarted] = useState(false);
+  const resumeChecked = useRef(false);
 
   useEffect(() => {
     if (!elderId) return;
@@ -35,47 +38,50 @@ export function ElderView() {
       .single()
       .then(({ data }) => setName(data?.name ?? null));
 
+    // An elder can have several saved routes (README's Route[]) — fetch the
+    // full list so the picker screen below can offer all of them, not just
+    // whichever one happened to be created first.
     supabase
       .from('routes')
       .select('id, name')
       .eq('elder_id', elderId)
-      .maybeSingle()
-      .then(({ data: route }) => {
-        if (!route) {
-          setNotes([]);
-          return;
-        }
-        setRouteId(route.id);
-        setRouteName(route.name);
-        supabase
-          .from('route_notes')
-          .select('id, step_order, landmark, instruction')
-          .eq('route_id', route.id)
-          .order('step_order')
-          .then(({ data }) => setNotes(data ?? []));
-      });
+      .order('created_at')
+      .then(({ data }) => setRoutes(data ?? []));
   }, [elderId]);
 
-  // One real walk_session per walk (not per drift) — created once the walk
-  // actually starts, so a clean walk with zero drifts still shows up in the
-  // diary (screen 5), not just walks that happened to escalate.
+  async function loadRouteNotes(id: string) {
+    const [{ data: route }, { data: routeNotes }] = await Promise.all([
+      supabase.from('routes').select('name').eq('id', id).single(),
+      supabase.from('route_notes').select('id, step_order, landmark, instruction').eq('route_id', id).order('step_order'),
+    ]);
+    setRouteName(route?.name ?? null);
+    setNotes(routeNotes ?? []);
+  }
+
+  // Resume an in-progress walk after a refresh/reload — a walk_session is
+  // only ever created by handleStartWalk below (the elder's deliberate "Start
+  // walk" tap), not on every page visit, so on load we just check
+  // localStorage for one already in flight (and which route it was on).
   useEffect(() => {
-    if (!elderId || !routeId || !notes || notes.length === 0 || walkSessionId || walkSessionCreating.current) return;
-    // Guard against React StrictMode's dev-only double-invoke of effects —
-    // without this, two walk_sessions get created per walk (the second
-    // silently orphaned once state settles on one id), which then makes the
-    // diary nondeterministically show whichever duplicate sorts first.
-    walkSessionCreating.current = true;
-    supabase
-      .from('walk_sessions')
-      .insert({ elder_id: elderId, route_id: routeId })
-      .select('id')
-      .single()
-      .then(({ data, error }) => {
-        if (!error && data) setWalkSessionId(data.id);
-        else walkSessionCreating.current = false;
-      });
-  }, [elderId, routeId, notes, walkSessionId]);
+    if (!elderId || resumeChecked.current) return;
+    resumeChecked.current = true;
+    const saved = getWalkSession();
+    if (saved) {
+      setWalkSessionId(saved.walkSessionId);
+      setRouteId(saved.routeId);
+      setStepIndex(saved.stepIndex);
+      setWalkStarted(true);
+      loadRouteNotes(saved.routeId);
+    }
+  }, [elderId]);
+
+  // Keep localStorage's step in sync while a walk is in progress, so a
+  // refresh mid-walk resumes at the right stop (and right route) instead of
+  // restarting.
+  useEffect(() => {
+    if (!walkSessionId || !routeId || !walkStarted) return;
+    setWalkSession({ walkSessionId, routeId, stepIndex });
+  }, [walkSessionId, routeId, stepIndex, walkStarted]);
 
   // Mark the walk complete once the elder reaches the end — fires once,
   // guarded by walkSessionId/notes not changing again after arrival.
@@ -91,7 +97,31 @@ export function ElderView() {
       .update({ ended_at: new Date().toISOString(), status: 'completed' })
       .eq('id', walkSessionId)
       .then(() => {});
+    // Walk is over — clear the resume pointer so the next load asks to
+    // start fresh instead of resuming a finished walk.
+    clearWalkSession();
   }, [stepIndex, notes, walkSessionId]);
+
+  // The elder's deliberate "start walking now" moment — the only place a
+  // walk_sessions row gets created, replacing the old auto-create-on-load
+  // effect that flooded the diary with one orphaned row per page refresh.
+  // Takes the route the elder just picked (an elder can have several saved
+  // routes to choose from, not just one).
+  async function handleStartWalk(route: Route) {
+    if (!elderId) return;
+    const { data, error } = await supabase
+      .from('walk_sessions')
+      .insert({ elder_id: elderId, route_id: route.id })
+      .select('id')
+      .single();
+    if (error || !data) return;
+    setWalkSessionId(data.id);
+    setRouteId(route.id);
+    setStepIndex(0);
+    setWalkStarted(true);
+    await loadRouteNotes(route.id);
+    setWalkSession({ walkSessionId: data.id, routeId: route.id, stepIndex: 0 });
+  }
 
   // Manual demo trigger for Tier 1 stands in for GPS-based drift detection.
   // Writes a real drift_event (tier 1) against the walk's own session — a
@@ -99,9 +129,9 @@ export function ElderView() {
   async function handleSimulateDrift() {
     if (!elderId || !routeId) return;
 
-    // Don't rely on the walk-start effect above having already resolved —
-    // tapping this fast enough (real elder or a test) could otherwise land
-    // in the gap before that async insert completes and silently no-op.
+    // Normally the walk has already been started (handleStartWalk), so a
+    // session id already exists — this fallback only covers the demo case
+    // of simulating drift without going through the Start walk tap.
     let sessionId = walkSessionId;
     if (!sessionId) {
       const { data, error } = await supabase
@@ -112,6 +142,8 @@ export function ElderView() {
       if (error || !data) return;
       sessionId = data.id;
       setWalkSessionId(sessionId);
+      setWalkStarted(true);
+      setWalkSession({ walkSessionId: sessionId, routeId, stepIndex });
     }
 
     const { data: event, error } = await supabase
@@ -164,7 +196,7 @@ export function ElderView() {
     );
   }
 
-  if (notes === null) {
+  if (routes === null) {
     return (
       <section id="elder" className="page elder-scale">
         <h1>Kaki</h1>
@@ -173,11 +205,42 @@ export function ElderView() {
     );
   }
 
-  if (notes.length === 0) {
+  if (routes.length === 0) {
     return (
       <section id="elder" className="page elder-scale">
         <h1>Kaki</h1>
         <p>Hi{name ? `, ${name}` : ''}. No route set up yet — ask your caregiver to add one.</p>
+      </section>
+    );
+  }
+
+  // Elder picks which of their saved routes to walk today — an elder can
+  // have several, not just one. No memory/recommendation of past picks yet;
+  // that's future work once there's enough walk history to suggest from.
+  if (!walkStarted) {
+    return (
+      <section id="elder" className="phone-screen elder-scale">
+        <div />
+        <div className="walk-middle" style={{ width: '100%' }}>
+          <p className="walk-instruction">Pick a walk</p>
+          <p className="walk-landmark">Ready when you are, {name ?? 'there'}.</p>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
+          {routes.map((route) => (
+            <button key={route.id} type="button" className="btn-elder-primary" onClick={() => handleStartWalk(route)}>
+              {route.name}
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (notes === null) {
+    return (
+      <section id="elder" className="page elder-scale">
+        <h1>Kaki</h1>
+        <p>Loading…</p>
       </section>
     );
   }

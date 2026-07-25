@@ -10,7 +10,9 @@ type RouteNote = { id: string; step_order: number; landmark: string; instruction
 export function RoutesPage() {
   const [elders, setElders] = useState<Elder[]>([]);
   const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
-  const [route, setRoute] = useState<Route | null>(null);
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [showNewRouteForm, setShowNewRouteForm] = useState(false);
   const [newRouteName, setNewRouteName] = useState('');
   const [notes, setNotes] = useState<RouteNote[]>([]);
 
@@ -37,19 +39,23 @@ export function RoutesPage() {
 
   useEffect(() => {
     if (!selectedElderId) return;
-    setRoute(null);
+    setSelectedRouteId(null);
     setNotes([]);
-    loadRoute(selectedElderId);
+    setShowNewRouteForm(false);
+    loadRoutes(selectedElderId);
   }, [selectedElderId]);
 
-  async function loadRoute(elderId: string) {
-    const { data, error } = await supabase.from('routes').select('id, elder_id, name').eq('elder_id', elderId).maybeSingle();
+  async function loadRoutes(elderId: string) {
+    const { data, error } = await supabase
+      .from('routes')
+      .select('id, elder_id, name')
+      .eq('elder_id', elderId)
+      .order('created_at');
     if (error) {
       setError(error.message);
       return;
     }
-    setRoute(data);
-    if (data) loadNotes(data.id);
+    setRoutes(data ?? []);
   }
 
   async function loadNotes(routeId: string) {
@@ -60,6 +66,12 @@ export function RoutesPage() {
       .order('step_order');
     if (error) setError(error.message);
     else setNotes(data ?? []);
+  }
+
+  function handleSelectRoute(route: Route) {
+    setSelectedRouteId(route.id);
+    setShowNewRouteForm(false);
+    loadNotes(route.id);
   }
 
   async function handleCreateRoute(e: FormEvent) {
@@ -79,19 +91,22 @@ export function RoutesPage() {
       return;
     }
 
-    setRoute(data);
+    setRoutes((prev) => [...prev, data]);
+    setSelectedRouteId(data.id);
+    setNotes([]);
     setNewRouteName('');
+    setShowNewRouteForm(false);
     setBusy(false);
   }
 
   async function handleAddNote(e: FormEvent) {
     e.preventDefault();
-    if (!route) return;
+    if (!selectedRouteId) return;
     setError(null);
     setBusy(true);
 
     const { error } = await supabase.from('route_notes').insert({
-      route_id: route.id,
+      route_id: selectedRouteId,
       step_order: notes.length + 1,
       landmark,
       instruction,
@@ -106,17 +121,18 @@ export function RoutesPage() {
     setLandmark('');
     setInstruction('');
     setAppliesNear('');
-    await loadNotes(route.id);
+    await loadNotes(selectedRouteId);
     setBusy(false);
   }
 
   const selectedElder = elders.find((e) => e.id === selectedElderId);
+  const selectedRoute = routes.find((r) => r.id === selectedRouteId);
 
   return (
     <CaregiverLayout active="routes">
       <div className="page-header">
         <h1>Route notes</h1>
-        <p>{selectedElder ? `Recording a route for ${selectedElder.name}` : 'Pick an elder to record a route for.'}</p>
+        <p>{selectedElder ? `Recording routes for ${selectedElder.name}` : 'Pick an elder to record a route for.'}</p>
       </div>
 
       {elders.length > 1 && (
@@ -140,25 +156,57 @@ export function RoutesPage() {
 
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
 
-      {selectedElderId && !route && (
-        <form onSubmit={handleCreateRoute} className="card stack" style={{ marginTop: 16, maxWidth: 400 }}>
-          <p className="info">This elder has no route yet — name one to start adding stops.</p>
-          <label className="field">
-            <span>Route name</span>
-            <input type="text" value={newRouteName} onChange={(e) => setNewRouteName(e.target.value)} placeholder="Market walk" required />
-          </label>
-          <button type="submit" className="btn" disabled={busy}>
-            Create route
-          </button>
-        </form>
+      {selectedElderId && (
+        <>
+          {routes.length === 0 && !showNewRouteForm && <p className="info">This elder has no routes yet — add one to start recording stops.</p>}
+
+          {routes.length > 0 && (
+            <ul className="route-list" style={{ maxWidth: 400 }}>
+              {routes.map((route) => (
+                <li key={route.id}>
+                  <button
+                    type="button"
+                    className={`route-item${route.id === selectedRouteId ? ' active' : ''}`}
+                    onClick={() => handleSelectRoute(route)}
+                  >
+                    {route.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!showNewRouteForm && (
+            <button type="button" className="btn-link" style={{ marginTop: 12 }} onClick={() => setShowNewRouteForm(true)}>
+              + Add route
+            </button>
+          )}
+
+          {showNewRouteForm && (
+            <form onSubmit={handleCreateRoute} className="card stack" style={{ marginTop: 16, maxWidth: 400 }}>
+              <label className="field">
+                <span>Route name</span>
+                <input type="text" value={newRouteName} onChange={(e) => setNewRouteName(e.target.value)} placeholder="Market walk" required />
+              </label>
+              <div className="link-row">
+                <button type="submit" className="btn" disabled={busy}>
+                  Create route
+                </button>
+                <button type="button" className="btn-link" onClick={() => setShowNewRouteForm(false)}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </>
       )}
 
-      {route && (
+      {selectedRoute && (
         <div className="grid-2col">
           <RouteMapCard stopCount={notes.length} />
 
           <div className="card">
-            <h2 style={{ marginBottom: 16 }}>{route.name}</h2>
+            <h2 style={{ marginBottom: 16 }}>{selectedRoute.name}</h2>
             <form onSubmit={handleAddNote}>
               <label className="field">
                 <span>Landmark</span>
