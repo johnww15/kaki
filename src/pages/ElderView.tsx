@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { getPairedElderId } from '../lib/elder';
 import { CheckInScreen } from '../components/CheckInScreen';
@@ -21,6 +22,8 @@ export function ElderView() {
   const [stepIndex, setStepIndex] = useState(0);
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [driftEventId, setDriftEventId] = useState<string | null>(null);
+  const [walkSessionId, setWalkSessionId] = useState<string | null>(null);
+  const walkSessionCreating = useRef(false);
 
   useEffect(() => {
     if (!elderId) return;
@@ -53,25 +56,70 @@ export function ElderView() {
       });
   }, [elderId]);
 
-  // Manual demo trigger for Tier 1 stands in for GPS-based drift detection.
-  // Writes a real drift_event (tier 1) so the check-in responses below have
-  // something real to update — this is a genuine, if manually-triggered,
-  // slice of the DriftEvent lifecycle from README's state model, not mocked.
-  async function handleSimulateDrift() {
-    if (!elderId || !routeId) return;
-    const { data: session, error: sessionError } = await supabase
+  // One real walk_session per walk (not per drift) — created once the walk
+  // actually starts, so a clean walk with zero drifts still shows up in the
+  // diary (screen 5), not just walks that happened to escalate.
+  useEffect(() => {
+    if (!elderId || !routeId || !notes || notes.length === 0 || walkSessionId || walkSessionCreating.current) return;
+    // Guard against React StrictMode's dev-only double-invoke of effects —
+    // without this, two walk_sessions get created per walk (the second
+    // silently orphaned once state settles on one id), which then makes the
+    // diary nondeterministically show whichever duplicate sorts first.
+    walkSessionCreating.current = true;
+    supabase
       .from('walk_sessions')
       .insert({ elder_id: elderId, route_id: routeId })
       .select('id')
-      .single();
-    if (sessionError || !session) return;
+      .single()
+      .then(({ data, error }) => {
+        if (!error && data) setWalkSessionId(data.id);
+        else walkSessionCreating.current = false;
+      });
+  }, [elderId, routeId, notes, walkSessionId]);
 
-    const { data: event, error: eventError } = await supabase
+  // Mark the walk complete once the elder reaches the end — fires once,
+  // guarded by walkSessionId/notes not changing again after arrival.
+  useEffect(() => {
+    if (!walkSessionId || !notes || notes.length === 0 || stepIndex < notes.length) return;
+    // Supabase's query builder is a lazy thenable — the request is only
+    // actually sent once something calls .then() on it. A bare
+    // `supabase.from(...).update(...)` statement with no .then()/await
+    // silently never fires at all. Always consume the result, even here
+    // where there's nothing to react to.
+    supabase
+      .from('walk_sessions')
+      .update({ ended_at: new Date().toISOString(), status: 'completed' })
+      .eq('id', walkSessionId)
+      .then(() => {});
+  }, [stepIndex, notes, walkSessionId]);
+
+  // Manual demo trigger for Tier 1 stands in for GPS-based drift detection.
+  // Writes a real drift_event (tier 1) against the walk's own session — a
+  // genuine, if manually-triggered, slice of the DriftEvent lifecycle.
+  async function handleSimulateDrift() {
+    if (!elderId || !routeId) return;
+
+    // Don't rely on the walk-start effect above having already resolved —
+    // tapping this fast enough (real elder or a test) could otherwise land
+    // in the gap before that async insert completes and silently no-op.
+    let sessionId = walkSessionId;
+    if (!sessionId) {
+      const { data, error } = await supabase
+        .from('walk_sessions')
+        .insert({ elder_id: elderId, route_id: routeId })
+        .select('id')
+        .single();
+      if (error || !data) return;
+      sessionId = data.id;
+      setWalkSessionId(sessionId);
+    }
+
+    const { data: event, error } = await supabase
       .from('drift_events')
-      .insert({ walk_session_id: session.id, tier: 1, duration_off_route_seconds: 60 })
+      .insert({ walk_session_id: sessionId, tier: 1, duration_off_route_seconds: 60 })
       .select('id')
       .single();
-    if (eventError || !event) return;
+    if (error || !event) return;
 
     setDriftEventId(event.id);
     setCheckInOpen(true);
@@ -142,7 +190,9 @@ export function ElderView() {
           <p className="walk-instruction">You've arrived!</p>
           <p className="walk-landmark">Nice walk, {name ?? 'there'}.</p>
         </div>
-        <div />
+        <Link to="/elder/diary" className="btn-quiet">
+          View this week's walks
+        </Link>
       </section>
     );
   }

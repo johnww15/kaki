@@ -596,3 +596,33 @@ button, input, select, textarea {
   padding: 10px 20px;
   cursor: pointer;
 }
+
+/* Screen 5 — diary, mirrored on elder + caregiver. */
+.diary-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.diary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.diary-row:last-child {
+  border-bottom: none;
+}
+.diary-day {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-ink);
+  margin-bottom: 2px;
+}
+.diary-meta {
+  font-size: 13px;
+  color: var(--color-muted);
+}
