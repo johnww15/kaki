@@ -1,13 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
+import { useElders, type CaregiverElder } from '../lib/ElderContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
-
-type Elder = { id: string; name: string; phone: string | null };
 
 export function CaregiverDashboard() {
   const { session } = useAuth();
-  const [elders, setElders] = useState<Elder[]>([]);
+  const { elders, error: eldersError, refreshElders } = useElders();
   const [newElderName, setNewElderName] = useState('');
   const [newElderPhone, setNewElderPhone] = useState('');
   const [pairingLinks, setPairingLinks] = useState<Record<string, string>>({});
@@ -16,16 +15,6 @@ export function CaregiverDashboard() {
   const [editPhone, setEditPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    refreshElders();
-  }, []);
-
-  async function refreshElders() {
-    const { data, error } = await supabase.from('elders').select('id, name, phone').order('created_at');
-    if (error) setError(error.message);
-    else setElders(data ?? []);
-  }
 
   async function handleAddElder(e: FormEvent) {
     e.preventDefault();
@@ -62,7 +51,7 @@ export function CaregiverDashboard() {
     setBusy(false);
   }
 
-  function handleStartEdit(elder: Elder) {
+  function handleStartEdit(elder: CaregiverElder) {
     setEditingId(elder.id);
     setEditPhone(elder.phone ?? '');
     setError(null);
@@ -142,7 +131,7 @@ export function CaregiverDashboard() {
         <p>Signed in as {session?.user.email}</p>
       </div>
 
-      {error && <p className="error">{error}</p>}
+      {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}
 
       <form onSubmit={handleAddElder} className="card" style={{ marginTop: 16 }}>
         <div className="elder-form-fields">

@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
+import { useElders } from '../lib/ElderContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 import { RouteMapCard } from '../components/RouteMapCard';
 
-type Elder = { id: string; name: string };
 type Route = { id: string; elder_id: string; name: string };
 type RouteNote = { id: string; step_order: number; landmark: string; instruction: string; applies_near: string | null };
 
 export function RoutesPage() {
-  const [elders, setElders] = useState<Elder[]>([]);
+  const { elders, error: eldersError } = useElders();
   const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -24,18 +24,8 @@ export function RoutesPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    supabase
-      .from('elders')
-      .select('id, name')
-      .order('created_at')
-      .then(({ data, error }) => {
-        if (error) setError(error.message);
-        else {
-          setElders(data ?? []);
-          if (data && data.length > 0) setSelectedElderId((current) => current ?? data[0].id);
-        }
-      });
-  }, []);
+    if (elders.length > 0) setSelectedElderId((current) => current ?? elders[0].id);
+  }, [elders]);
 
   useEffect(() => {
     if (!selectedElderId) return;
@@ -152,7 +142,7 @@ export function RoutesPage() {
         </label>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}
 
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
 

@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
+import { ElderProvider } from '../lib/ElderContext';
 
 export function ProtectedRoute() {
   const { session, loading } = useAuth();
@@ -7,5 +8,9 @@ export function ProtectedRoute() {
   if (loading) return null;
   if (!session) return <Navigate to="/login" replace />;
 
-  return <Outlet />;
+  return (
+    <ElderProvider>
+      <Outlet />
+    </ElderProvider>
+  );
 }

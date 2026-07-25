@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { useElders } from '../lib/ElderContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 import { DiaryList } from '../components/DiaryList';
 import { loadDiaryRows, type DiaryRow } from '../lib/diary';
-
-type Elder = { id: string; name: string };
 
 // Consolidated counts above the day-by-day list — computed from the same
 // rows loadDiaryRows already fetched, no separate query. Caregiver-only:
@@ -30,24 +28,13 @@ function DiaryStats({ rows }: { rows: DiaryRow[] }) {
 }
 
 export function DiaryPage() {
-  const [elders, setElders] = useState<Elder[]>([]);
+  const { elders, error: eldersError } = useElders();
   const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
   const [rows, setRows] = useState<DiaryRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    supabase
-      .from('elders')
-      .select('id, name')
-      .order('created_at')
-      .then(({ data, error }) => {
-        if (error) setError(error.message);
-        else {
-          setElders(data ?? []);
-          if (data && data.length > 0) setSelectedElderId((current) => current ?? data[0].id);
-        }
-      });
-  }, []);
+    if (elders.length > 0) setSelectedElderId((current) => current ?? elders[0].id);
+  }, [elders]);
 
   useEffect(() => {
     if (!selectedElderId) return;
@@ -81,7 +68,7 @@ export function DiaryPage() {
         </label>
       )}
 
-      {error && <p className="error">{error}</p>}
+      {eldersError && <p className="error">{eldersError}</p>}
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
 
       {selectedElderId && (

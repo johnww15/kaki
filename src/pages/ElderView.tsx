@@ -150,11 +150,12 @@ export function ElderView() {
         .insert({ elder_id: elderId, route_id: routeId })
         .select('id')
         .single();
-      if (error || !data) return;
+      const activeRouteId = routeId;
+      if (error || !data || !activeRouteId) return;
       sessionId = data.id;
       setWalkSessionId(sessionId);
       setWalkStarted(true);
-      setWalkSession({ walkSessionId: sessionId, routeId, stepIndex });
+      if (sessionId) setWalkSession({ walkSessionId: sessionId, routeId: activeRouteId, stepIndex });
     }
 
     const { data: event, error } = await supabase
