@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
+import { CaregiverLayout } from '../components/CaregiverLayout';
 
 type Elder = { id: string; name: string };
 
 export function CaregiverDashboard() {
-  const { session, signOut } = useAuth();
+  const { session } = useAuth();
   const [elders, setElders] = useState<Elder[]>([]);
   const [newElderName, setNewElderName] = useState('');
   const [pairingLinks, setPairingLinks] = useState<Record<string, string>>({});
@@ -77,56 +78,50 @@ export function CaregiverDashboard() {
   }
 
   return (
-    <section id="dashboard" className="page">
-      <div className="card stack" style={{ maxWidth: 560 }}>
-        <h1>Caregiver dashboard</h1>
-        <p className="info">Signed in as {session?.user.email}</p>
-        <button type="button" className="btn-link" onClick={signOut}>
-          Sign out
-        </button>
-
-        <h2>Elders</h2>
-        {error && <p className="error">{error}</p>}
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {elders.map((elder) => (
-            <li key={elder.id} className="card">
-              <p>{elder.name}</p>
-              <button type="button" className="btn" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
-                Generate pairing link
-              </button>
-              {pairingLinks[elder.id] && (
-                <div>
-                  <span className="mono-label">Pairing link</span>
-                  <div className="link-row">
-                    <span className="link-text" title={pairingLinks[elder.id]}>
-                      {pairingLinks[elder.id]}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => handleCopyLink(elder.id, pairingLinks[elder.id])}
-                    >
-                      {copiedId === elder.id ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-
-        <form onSubmit={handleAddElder}>
-          <label className="field">
-            <span>New elder's name</span>
-            <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
-          </label>
-          <button type="submit" className="btn" disabled={busy}>
-            Add elder
-          </button>
-        </form>
-
-        <p className="info">Route notes and alerts land here next.</p>
+    <CaregiverLayout active="elders">
+      <div className="page-header">
+        <h1>Elders</h1>
+        <p>Signed in as {session?.user.email}</p>
       </div>
-    </section>
+
+      {error && <p className="error">{error}</p>}
+      <ul style={{ listStyle: 'none', padding: 0, margin: '16px 0 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {elders.map((elder) => (
+          <li key={elder.id} className="card">
+            <p>{elder.name}</p>
+            <button type="button" className="btn" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
+              Generate pairing link
+            </button>
+            {pairingLinks[elder.id] && (
+              <div>
+                <span className="mono-label">Pairing link</span>
+                <div className="link-row">
+                  <span className="link-text" title={pairingLinks[elder.id]}>
+                    {pairingLinks[elder.id]}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => handleCopyLink(elder.id, pairingLinks[elder.id])}
+                  >
+                    {copiedId === elder.id ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <form onSubmit={handleAddElder} className="card" style={{ marginTop: 16, maxWidth: 400 }}>
+        <label className="field">
+          <span>New elder's name</span>
+          <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
+        </label>
+        <button type="submit" className="btn" disabled={busy}>
+          Add elder
+        </button>
+      </form>
+    </CaregiverLayout>
   );
 }
