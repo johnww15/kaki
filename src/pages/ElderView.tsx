@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
+import { useRouteRecorder } from '../lib/useRouteRecorder';
 import { CheckInScreen } from '../components/CheckInScreen';
 
 type Route = { id: string; name: string };
@@ -27,6 +28,22 @@ export function ElderView() {
   const [walkSessionId, setWalkSessionId] = useState<string | null>(null);
   const [walkStarted, setWalkStarted] = useState(false);
   const resumeChecked = useRef(false);
+
+  const recorder = useRouteRecorder(elderId);
+  const [recordingMode, setRecordingMode] = useState(false);
+  const [justFinishedCount, setJustFinishedCount] = useState<number | null>(null);
+
+  // An unfinished recording should surface regardless of which screen the
+  // elder would otherwise land on, same as the walk-session resume logic —
+  // they shouldn't have to remember to tap back into "record a walk".
+  useEffect(() => {
+    if (recorder.status === 'pending-resume') setRecordingMode(true);
+  }, [recorder.status]);
+
+  async function handleStopRecording() {
+    const { pointCount } = await recorder.stop();
+    setJustFinishedCount(pointCount);
+  }
 
   useEffect(() => {
     if (!elderId) return;
@@ -208,6 +225,84 @@ export function ElderView() {
     );
   }
 
+  if (recordingMode) {
+    if (justFinishedCount !== null) {
+      return (
+        <section id="elder" className="phone-screen elder-scale">
+          <div />
+          <div className="walk-middle">
+            <p className="walk-instruction">Recording saved</p>
+            <p className="walk-landmark">{justFinishedCount} points captured. Your caregiver can review it.</p>
+          </div>
+          <button
+            type="button"
+            className="btn-elder-primary"
+            onClick={() => {
+              setJustFinishedCount(null);
+              setRecordingMode(false);
+            }}
+          >
+            Back to walks
+          </button>
+        </section>
+      );
+    }
+
+    if (recorder.status === 'pending-resume') {
+      return (
+        <section id="elder" className="phone-screen elder-scale">
+          <div />
+          <div className="walk-middle">
+            <p className="walk-instruction">Unfinished recording</p>
+            <p className="walk-landmark">{recorder.pointCount} points captured so far. Resume it, or discard it?</p>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
+            <button type="button" className="btn-elder-primary" onClick={recorder.resume}>
+              Resume
+            </button>
+            <button
+              type="button"
+              className="btn-quiet"
+              onClick={() => {
+                recorder.discard();
+                setRecordingMode(false);
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </section>
+      );
+    }
+
+    return (
+      <section id="elder" className="phone-screen elder-scale">
+        <div />
+        <div className="walk-middle">
+          <p className="walk-instruction">{recorder.status === 'recording' ? 'Recording…' : 'Record a new walk'}</p>
+          <p className="walk-landmark">
+            {recorder.status === 'recording' ? `${recorder.pointCount} points captured.` : 'Walk your usual route — your caregiver can label it afterward.'}
+          </p>
+          {recorder.error && <p className="error">{recorder.error}</p>}
+        </div>
+        {recorder.status === 'recording' ? (
+          <button type="button" className="btn-elder-danger" onClick={handleStopRecording}>
+            Stop recording
+          </button>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
+            <button type="button" className="btn-elder-primary" onClick={recorder.start}>
+              Start recording
+            </button>
+            <button type="button" className="btn-quiet" onClick={() => setRecordingMode(false)}>
+              Back to walks
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   if (routes === null) {
     return (
       <section id="elder" className="page elder-scale">
@@ -219,9 +314,12 @@ export function ElderView() {
 
   if (routes.length === 0) {
     return (
-      <section id="elder" className="page elder-scale">
+      <section id="elder" className="page elder-scale stack">
         <h1>Kaki</h1>
         <p>Hi{name ? `, ${name}` : ''}. No route set up yet — ask your caregiver to add one.</p>
+        <button type="button" className="btn-quiet" onClick={() => setRecordingMode(true)}>
+          Or, record a new walk for your caregiver
+        </button>
       </section>
     );
   }
@@ -243,6 +341,9 @@ export function ElderView() {
               {route.name}
             </button>
           ))}
+          <button type="button" className="btn-quiet" onClick={() => setRecordingMode(true)}>
+            Record a new walk for your caregiver
+          </button>
         </div>
       </section>
     );

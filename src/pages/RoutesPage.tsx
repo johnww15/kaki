@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { useElders } from '../lib/ElderContext';
+import { useRouteRecorder } from '../lib/useRouteRecorder';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 import { RouteMapCard } from '../components/RouteMapCard';
 
@@ -27,6 +28,8 @@ export function RoutesPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const recorder = useRouteRecorder(selectedElderId);
 
   useEffect(() => {
     if (elders.length > 0) setSelectedElderId((current) => current ?? elders[0].id);
@@ -140,6 +143,11 @@ export function RoutesPage() {
     setBusy(false);
   }
 
+  async function handleStopRecording() {
+    await recorder.stop();
+    if (selectedElderId) await loadRecordings(selectedElderId);
+  }
+
   // Turns a pending GPS recording into a real, usable route — copies the
   // recorded path across, then drops straight into the existing note editor
   // so the caregiver can label it. The recording itself isn't deleted here;
@@ -222,6 +230,7 @@ export function RoutesPage() {
           <select
             value={selectedElderId ?? ''}
             onChange={(e) => setSelectedElderId(e.target.value)}
+            disabled={recorder.status === 'recording'}
             style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15 }}
           >
             {elders.map((elder) => (
@@ -233,14 +242,46 @@ export function RoutesPage() {
         </label>
       )}
 
-      {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}
+      {(error || eldersError || recorder.error) && <p className="error">{error ?? eldersError ?? recorder.error}</p>}
 
       {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
 
-      {selectedElderId && (
-        <button type="button" className="btn-quiet" style={{ marginTop: 16 }} disabled={busy} onClick={handleSimulateRecording}>
-          Simulate a recording (demo)
-        </button>
+      {selectedElderId && recorder.status === 'pending-resume' && (
+        <div className="card" style={{ marginTop: 16, maxWidth: 400 }}>
+          <p className="info" style={{ marginBottom: 12 }}>
+            You have an unfinished recording ({recorder.pointCount} points) — resume it, or discard it?
+          </p>
+          <div className="link-row">
+            <button type="button" className="btn btn-sm" onClick={recorder.resume}>
+              Resume
+            </button>
+            <button type="button" className="btn-link" onClick={recorder.discard}>
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selectedElderId && recorder.status === 'recording' && (
+        <div className="card" style={{ marginTop: 16, maxWidth: 400 }}>
+          <p className="info" style={{ marginBottom: 12 }}>
+            Recording… {recorder.pointCount} points captured.
+          </p>
+          <button type="button" className="btn btn-sm" onClick={handleStopRecording}>
+            Stop recording
+          </button>
+        </div>
+      )}
+
+      {selectedElderId && recorder.status === 'idle' && (
+        <div className="link-row" style={{ marginTop: 16 }}>
+          <button type="button" className="btn btn-sm" onClick={recorder.start}>
+            Record a new route
+          </button>
+          <button type="button" className="btn-quiet" disabled={busy} onClick={handleSimulateRecording}>
+            Simulate a recording (demo)
+          </button>
+        </div>
       )}
 
       {selectedElderId && recordings.length > 0 && (
