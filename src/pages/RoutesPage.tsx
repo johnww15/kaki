@@ -4,10 +4,19 @@ import { useElders } from '../lib/ElderContext';
 import { useRouteRecorder } from '../lib/useRouteRecorder';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 import { RouteMapCard } from '../components/RouteMapCard';
+import { RecordingMapLabeler } from '../components/RecordingMapLabeler';
 
-type Route = { id: string; elder_id: string; name: string };
-type RouteNote = { id: string; step_order: number; landmark: string; instruction: string; applies_near: string | null };
 type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
+type Route = { id: string; elder_id: string; name: string; path: GeoJsonLineString | null };
+type RouteNote = {
+  id: string;
+  step_order: number;
+  landmark: string;
+  instruction: string;
+  applies_near: string | null;
+  applies_near_lat: number | null;
+  applies_near_lng: number | null;
+};
 type RouteRecording = { id: string; elder_id: string; path: GeoJsonLineString | null; created_at: string };
 
 export function RoutesPage() {
@@ -25,6 +34,8 @@ export function RoutesPage() {
   const [landmark, setLandmark] = useState('');
   const [instruction, setInstruction] = useState('');
   const [appliesNear, setAppliesNear] = useState('');
+  const [pinnedLat, setPinnedLat] = useState<number | null>(null);
+  const [pinnedLng, setPinnedLng] = useState<number | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +59,7 @@ export function RoutesPage() {
   async function loadRoutes(elderId: string) {
     const { data, error } = await supabase
       .from('routes')
-      .select('id, elder_id, name')
+      .select('id, elder_id, name, path')
       .eq('elder_id', elderId)
       .order('created_at');
     if (error) {
@@ -74,7 +85,7 @@ export function RoutesPage() {
   async function loadNotes(routeId: string) {
     const { data, error } = await supabase
       .from('route_notes')
-      .select('id, step_order, landmark, instruction, applies_near')
+      .select('id, step_order, landmark, instruction, applies_near, applies_near_lat, applies_near_lng')
       .eq('route_id', routeId)
       .order('step_order');
     if (error) setError(error.message);
@@ -84,6 +95,8 @@ export function RoutesPage() {
   function handleSelectRoute(route: Route) {
     setSelectedRouteId(route.id);
     setShowNewRouteForm(false);
+    setPinnedLat(null);
+    setPinnedLng(null);
     loadNotes(route.id);
   }
 
@@ -96,7 +109,7 @@ export function RoutesPage() {
     const { data, error } = await supabase
       .from('routes')
       .insert({ elder_id: selectedElderId, name: newRouteName })
-      .select('id, elder_id, name')
+      .select('id, elder_id, name, path')
       .single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create route');
@@ -162,7 +175,7 @@ export function RoutesPage() {
     const { data, error } = await supabase
       .from('routes')
       .insert({ elder_id: selectedElderId, name: promoteName, path: recording.path })
-      .select('id, elder_id, name')
+      .select('id, elder_id, name, path')
       .single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create route from this recording');
@@ -200,6 +213,8 @@ export function RoutesPage() {
       landmark,
       instruction,
       applies_near: appliesNear || null,
+      applies_near_lat: pinnedLat,
+      applies_near_lng: pinnedLng,
     });
     if (error) {
       setError(error.message);
@@ -210,6 +225,8 @@ export function RoutesPage() {
     setLandmark('');
     setInstruction('');
     setAppliesNear('');
+    setPinnedLat(null);
+    setPinnedLng(null);
     await loadNotes(selectedRouteId);
     setBusy(false);
   }
@@ -374,11 +391,31 @@ export function RoutesPage() {
 
       {selectedRoute && (
         <div className="grid-2col">
-          <RouteMapCard stopCount={notes.length} />
+          {selectedRoute.path && selectedRoute.path.coordinates.length > 0 ? (
+            <RecordingMapLabeler
+              path={selectedRoute.path}
+              notes={notes}
+              pinnedLat={pinnedLat}
+              pinnedLng={pinnedLng}
+              onPick={(lat, lng) => {
+                setPinnedLat(lat);
+                setPinnedLng(lng);
+              }}
+            />
+          ) : (
+            <RouteMapCard stopCount={notes.length} />
+          )}
 
           <div className="card">
             <h2 style={{ marginBottom: 16 }}>{selectedRoute.name}</h2>
             <form onSubmit={handleAddNote}>
+              {selectedRoute.path && (
+                <p className="info" style={{ marginBottom: 12 }}>
+                  {pinnedLat !== null && pinnedLng !== null
+                    ? `📍 Pinned: ${pinnedLat.toFixed(5)}, ${pinnedLng.toFixed(5)}`
+                    : 'Click a point on the map to pin this stop\'s location (optional).'}
+                </p>
+              )}
               <label className="field">
                 <span>Landmark</span>
                 <input type="text" value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Playground on the right" required />
