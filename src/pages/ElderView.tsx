@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
 import { useRouteRecorder } from '../lib/useRouteRecorder';
+import { useOnlineStatus } from '../lib/useOnlineStatus';
+import { type CaregiverContact, getCachedCaregiverContacts, fetchAndCacheCaregiverContacts } from '../lib/caregiverContact';
+import { getPendingResponse, setPendingResponse, clearPendingResponse } from '../lib/pendingResponse';
 import { CheckInScreen } from '../components/CheckInScreen';
 
 type Route = { id: string; name: string };
@@ -32,6 +35,9 @@ export function ElderView() {
   const recorder = useRouteRecorder(elderId);
   const [recordingMode, setRecordingMode] = useState(false);
   const [justFinishedCount, setJustFinishedCount] = useState<number | null>(null);
+
+  const isOnline = useOnlineStatus();
+  const [caregiverContacts, setCaregiverContacts] = useState<CaregiverContact[]>([]);
 
   // An unfinished recording should surface regardless of which screen the
   // elder would otherwise land on, same as the walk-session resume logic —
@@ -64,6 +70,37 @@ export function ElderView() {
       .eq('elder_id', elderId)
       .order('created_at')
       .then(({ data }) => setRoutes(data ?? []));
+
+    // Cached immediately so the direct-call fallback still works even if
+    // this load happens fully offline; refetched fresh whenever there's a
+    // network to keep it current (e.g. caregiver adds a phone later).
+    setCaregiverContacts(getCachedCaregiverContacts());
+    fetchAndCacheCaregiverContacts(elderId).then(setCaregiverContacts);
+  }, [elderId]);
+
+  // Retries a check-in response that failed to send earlier (network was
+  // down) — checked once on load (covers "came back online while the tab
+  // was closed") and again the instant the browser reports connectivity
+  // returning. No continuous background timer: at most one response is
+  // ever pending, so there's nothing to poll for in between.
+  async function retryPendingResponse() {
+    const pending = getPendingResponse();
+    if (!pending) return;
+
+    const update =
+      pending.response === 'ok'
+        ? { tier1_responded_at: pending.timestamp, tier1_response: 'ok' as const, resolved_at: pending.timestamp }
+        : { tier1_responded_at: pending.timestamp, tier1_response: 'help' as const, tier: 2, tier2_notified_at: pending.timestamp };
+
+    const { error } = await supabase.from('drift_events').update(update).eq('id', pending.driftEventId);
+    if (!error) clearPendingResponse();
+  }
+
+  useEffect(() => {
+    if (!elderId) return;
+    retryPendingResponse();
+    window.addEventListener('online', retryPendingResponse);
+    return () => window.removeEventListener('online', retryPendingResponse);
   }, [elderId]);
 
   async function loadRouteNotes(id: string) {
@@ -186,12 +223,20 @@ export function ElderView() {
     setCheckInOpen(true);
   }
 
+  // Both responses dismiss the check-in regardless of whether the write
+  // below actually succeeds — an elder who just tapped a response shouldn't
+  // be stuck staring at a spinner/error. What used to happen on failure was
+  // *nothing*: the write silently vanished with no record anywhere. Now a
+  // failed write is queued (see lib/pendingResponse.ts) and retried once
+  // connectivity returns, instead of being lost.
   async function handleFine() {
     if (driftEventId) {
-      await supabase
+      const timestamp = new Date().toISOString();
+      const { error } = await supabase
         .from('drift_events')
-        .update({ tier1_responded_at: new Date().toISOString(), tier1_response: 'ok', resolved_at: new Date().toISOString() })
+        .update({ tier1_responded_at: timestamp, tier1_response: 'ok', resolved_at: timestamp })
         .eq('id', driftEventId);
+      if (error) setPendingResponse({ driftEventId, response: 'ok', timestamp });
     }
     setDriftEventId(null);
     setCheckInOpen(false);
@@ -199,15 +244,17 @@ export function ElderView() {
 
   async function handleNeedHelp() {
     if (driftEventId) {
-      await supabase
+      const timestamp = new Date().toISOString();
+      const { error } = await supabase
         .from('drift_events')
         .update({
-          tier1_responded_at: new Date().toISOString(),
+          tier1_responded_at: timestamp,
           tier1_response: 'help',
           tier: 2,
-          tier2_notified_at: new Date().toISOString(),
+          tier2_notified_at: timestamp,
         })
         .eq('id', driftEventId);
+      if (error) setPendingResponse({ driftEventId, response: 'help', timestamp });
     }
     // Per README, the elder's phone shows nothing further either way once
     // Tier 2 fires — the fail-safe timer + pending-alarm circle ticket
@@ -374,7 +421,9 @@ export function ElderView() {
   }
 
   if (checkInOpen) {
-    return <CheckInScreen onFine={handleFine} onNeedHelp={handleNeedHelp} />;
+    return (
+      <CheckInScreen onFine={handleFine} onNeedHelp={handleNeedHelp} caregiverContact={caregiverContacts[0]} offline={!isOnline} />
+    );
   }
 
   const current = notes[stepIndex];
@@ -386,6 +435,7 @@ export function ElderView() {
           Stop {stepIndex + 1} of {notes.length}
         </span>
         {routeName && <span className="walk-route-name">{routeName}</span>}
+        {!isOnline && <span className="badge badge-warning">No internet connection</span>}
       </div>
 
       <div className="walk-middle">

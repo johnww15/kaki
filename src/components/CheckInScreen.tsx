@@ -1,9 +1,20 @@
 import { SliderToConfirm } from './SliderToConfirm';
 
-export function CheckInScreen({ onFine, onNeedHelp }: { onFine: () => void; onNeedHelp: () => void }) {
+export function CheckInScreen({
+  onFine,
+  onNeedHelp,
+  caregiverContact,
+  offline,
+}: {
+  onFine: () => void;
+  onNeedHelp: () => void;
+  caregiverContact?: { name: string; phone: string | null } | null;
+  offline?: boolean;
+}) {
   return (
     <section className="phone-screen">
       <span className="walk-progress-label">Check-in</span>
+      {offline && <span className="badge badge-warning">No internet connection</span>}
 
       <div className="walk-middle">
         <p className="checkin-headline">Still doing okay?</p>
@@ -15,6 +26,11 @@ export function CheckInScreen({ onFine, onNeedHelp }: { onFine: () => void; onNe
           I need help
         </button>
         <SliderToConfirm onConfirm={onFine} label="Slide if you're fine" />
+        {caregiverContact?.phone && (
+          <a href={`tel:${caregiverContact.phone}`} className="btn-quiet">
+            Or call {caregiverContact.name} directly
+          </a>
+        )}
       </div>
     </section>
   );

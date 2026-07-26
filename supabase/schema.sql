@@ -7,9 +7,14 @@
 create extension if not exists "pgcrypto";
 
 -- Caregivers: one row per Supabase auth user (caregiver login).
+-- phone is nullable, collected at signup (editable later) — surfaced to the
+-- elder's device at pairing time as a direct-call fallback if a network
+-- write ever fails (see SHINE-tracker/GPS.md). Added 2026-07-26; existing
+-- live DBs need the migration below.
 create table caregivers (
   id uuid primary key references auth.users(id) on delete cascade,
   name text not null,
+  phone text,
   created_at timestamptz not null default now()
 );
 
@@ -118,10 +123,19 @@ alter table drift_events enable row level security;
 -- Caregivers: can read/update their own row.
 create policy "caregiver self" on caregivers
   for all using (id = auth.uid());
+-- anon (elder device) needs to read a linked caregiver's name/phone for the
+-- direct-call fallback — same open-by-obscurity model as "anon reads elder"
+-- above (elder_id/caregiver linkage is the secret, not a real auth check).
+create policy "anon reads caregivers" on caregivers
+  for select to anon using (true);
 
 -- elder_caregivers: a caregiver sees/manages only their own links.
 create policy "caregiver sees own links" on elder_caregivers
   for all using (caregiver_id = auth.uid());
+-- anon (elder device) needs this to discover which caregiver(s) are linked
+-- to itself, to then read their name/phone for the direct-call fallback.
+create policy "anon reads elder_caregivers" on elder_caregivers
+  for select to anon using (true);
 
 -- Elders: readable by a linked caregiver; anon can read (elder app needs its own name/id).
 create policy "linked caregiver reads elder" on elders

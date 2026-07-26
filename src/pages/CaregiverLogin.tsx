@@ -6,6 +6,7 @@ export function CaregiverLogin() {
   const { session, signIn, signUp } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export function CaregiverLogin() {
       const { error } = await signIn(email, password);
       if (error) setError(error);
     } else {
-      const { error, needsEmailConfirm } = await signUp(email, password, name);
+      const { error, needsEmailConfirm } = await signUp(email, password, name, phone);
       if (error) setError(error);
       else if (needsEmailConfirm) setInfo('Account created — check your email to confirm before signing in.');
     }
@@ -38,10 +39,21 @@ export function CaregiverLogin() {
         <h1>Kaki — caregiver {mode === 'signin' ? 'sign in' : 'sign up'}</h1>
         <form onSubmit={handleSubmit}>
           {mode === 'signup' && (
-            <label className="field">
-              <span>Name</span>
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} required />
-            </label>
+            <>
+              <label className="field">
+                <span>Name</span>
+                <input type="text" value={name} onChange={(e) => setName(e.target.value)} required />
+              </label>
+              <label className="field">
+                <span>Phone (optional)</span>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+65 9123 4567"
+                />
+              </label>
+            </>
           )}
           <label className="field">
             <span>Email</span>

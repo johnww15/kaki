@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
 import { useElders, type CaregiverElder } from '../lib/ElderContext';
@@ -13,8 +13,35 @@ export function CaregiverDashboard() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPhone, setEditPhone] = useState('');
+  const [myPhone, setMyPhone] = useState<string | null>(null);
+  const [editingMyPhone, setEditingMyPhone] = useState(false);
+  const [editMyPhone, setEditMyPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!session) return;
+    supabase
+      .from('caregivers')
+      .select('phone')
+      .eq('id', session.user.id)
+      .single()
+      .then(({ data }) => setMyPhone(data?.phone ?? null));
+  }, [session]);
+
+  async function handleSaveMyPhone() {
+    if (!session) return;
+    setBusy(true);
+    const { error } = await supabase.from('caregivers').update({ phone: editMyPhone || null }).eq('id', session.user.id);
+    if (error) {
+      setError(error.message);
+      setBusy(false);
+      return;
+    }
+    setMyPhone(editMyPhone || null);
+    setEditingMyPhone(false);
+    setBusy(false);
+  }
 
   async function handleAddElder(e: FormEvent) {
     e.preventDefault();
@@ -129,6 +156,37 @@ export function CaregiverDashboard() {
       <div className="page-header">
         <h1>Elders</h1>
         <p>Signed in as {session?.user.email}</p>
+        {editingMyPhone ? (
+          <div className="link-row" style={{ marginTop: 8, maxWidth: 320 }}>
+            <input
+              type="tel"
+              value={editMyPhone}
+              onChange={(e) => setEditMyPhone(e.target.value)}
+              placeholder="+65 9123 4567"
+              style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 1 }}
+            />
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={handleSaveMyPhone}>
+              Save
+            </button>
+            <button type="button" className="btn-link" onClick={() => setEditingMyPhone(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="link-row" style={{ marginTop: 8 }}>
+            <span className="info">Your phone: {myPhone ?? 'not set'}</span>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => {
+                setEditMyPhone(myPhone ?? '');
+                setEditingMyPhone(true);
+              }}
+            >
+              Edit
+            </button>
+          </div>
+        )}
       </div>
 
       {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}

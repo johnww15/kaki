@@ -5,7 +5,7 @@ import { supabase } from './supabase';
 type AuthContextValue = {
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<{ error: string | null; needsEmailConfirm: boolean }>;
+  signUp: (email: string, password: string, name: string, phone: string) => Promise<{ error: string | null; needsEmailConfirm: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
 };
@@ -17,8 +17,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // until the user actually confirms and signs in, so the caregivers row has
 // to be created then, not at signUp time.
 const PENDING_NAME_KEY = 'kaki_pending_caregiver_name';
+const PENDING_PHONE_KEY = 'kaki_pending_caregiver_phone';
 
-async function ensureCaregiverRow(id: string, name: string | null) {
+async function ensureCaregiverRow(id: string, name: string | null, phone: string | null) {
   const { data: existing, error: selectError } = await supabase
     .from('caregivers')
     .select('id')
@@ -27,7 +28,7 @@ async function ensureCaregiverRow(id: string, name: string | null) {
   if (selectError) return { error: selectError.message };
   if (existing) return { error: null };
 
-  const { error: insertError } = await supabase.from('caregivers').insert({ id, name: name ?? 'Caregiver' });
+  const { error: insertError } = await supabase.from('caregivers').insert({ id, name: name ?? 'Caregiver', phone: phone || null });
   return { error: insertError?.message ?? null };
 }
 
@@ -48,8 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // fast enough (e.g. adding an elder right after signup) could otherwise
         // beat this and hit an elder_caregivers FK violation.
         const pendingName = localStorage.getItem(PENDING_NAME_KEY);
-        ensureCaregiverRow(newSession.user.id, pendingName).then(({ error }) => {
-          if (!error) localStorage.removeItem(PENDING_NAME_KEY);
+        const pendingPhone = localStorage.getItem(PENDING_PHONE_KEY);
+        ensureCaregiverRow(newSession.user.id, pendingName, pendingPhone).then(({ error }) => {
+          if (!error) {
+            localStorage.removeItem(PENDING_NAME_KEY);
+            localStorage.removeItem(PENDING_PHONE_KEY);
+          }
           setSession(newSession);
         });
         return;
@@ -60,8 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  async function signUp(email: string, password: string, name: string) {
+  async function signUp(email: string, password: string, name: string, phone: string) {
     localStorage.setItem(PENDING_NAME_KEY, name);
+    localStorage.setItem(PENDING_PHONE_KEY, phone);
     const { data, error } = await supabase.auth.signUp({ email, password });
     if (error) return { error: error.message, needsEmailConfirm: false };
     return { error: null, needsEmailConfirm: !data.session };
