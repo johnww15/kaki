@@ -104,6 +104,12 @@ create table drift_events (
   detected_at timestamptz not null default now(),
   duration_off_route_seconds int,
   tier int not null default 1 check (tier in (1, 2)),
+  -- Real GPS position at the moment tier1 fired (useDriftDetector) — null for
+  -- manually-triggered drift ("Simulate drift", the AlertsPage test-alert
+  -- button), which have no real reading to record. AlertsPage's
+  -- DeviationMapCard falls back to the abstract SVG diagram when null.
+  detected_lat double precision,
+  detected_lng double precision,
   tier1_responded_at timestamptz,
   tier1_response text check (tier1_response in ('ok', 'help')),
   tier2_notified_at timestamptz,

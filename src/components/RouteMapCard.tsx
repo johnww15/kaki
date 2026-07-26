@@ -1,5 +1,9 @@
-// Abstract SVG route diagram — README's "Assets" section is explicit that maps
-// stay abstract line diagrams, not real map tiles/imagery, even at final fidelity.
+// Abstract SVG route diagram. Originally the design brief's stated intent for
+// ALL routes (starting/README.md's "Assets" section) — superseded 2026-07-26:
+// real Leaflet/OneMap tiles (RecordingMapLabeler) are now the standard
+// whenever a route has a recorded path. This fallback only remains for
+// legacy routes created before that (no `path`, so no map data to draw) —
+// new routes can no longer be created without one (see RoutesPage.tsx).
 const ROAD_PATH = 'M 30 210 C 90 210, 90 130, 150 130 S 250 60, 320 60';
 
 const MARKER_POSITIONS = [

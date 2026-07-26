@@ -52,7 +52,13 @@ export function useDriftDetector({
       fired = true;
       supabase
         .from('drift_events')
-        .insert({ walk_session_id: walkSessionId, tier: 1, duration_off_route_seconds: Math.round(elapsedMs / 1000) })
+        .insert({
+          walk_session_id: walkSessionId,
+          tier: 1,
+          duration_off_route_seconds: Math.round(elapsedMs / 1000),
+          detected_lat: latitude,
+          detected_lng: longitude,
+        })
         .select('id')
         .single()
         .then(({ data, error }) => {

@@ -25,8 +25,6 @@ export function RoutesPage() {
   const [routes, setRoutes] = useState<Route[]>([]);
   const [recordings, setRecordings] = useState<RouteRecording[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
-  const [showNewRouteForm, setShowNewRouteForm] = useState(false);
-  const [newRouteName, setNewRouteName] = useState('');
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const [promoteName, setPromoteName] = useState('');
   const [notes, setNotes] = useState<RouteNote[]>([]);
@@ -50,7 +48,6 @@ export function RoutesPage() {
     if (!selectedElderId) return;
     setSelectedRouteId(null);
     setNotes([]);
-    setShowNewRouteForm(false);
     setPromotingId(null);
     loadRoutes(selectedElderId);
     loadRecordings(selectedElderId);
@@ -112,35 +109,9 @@ export function RoutesPage() {
 
   function handleSelectRoute(route: Route) {
     setSelectedRouteId(route.id);
-    setShowNewRouteForm(false);
     setPinnedLat(null);
     setPinnedLng(null);
     loadNotes(route.id);
-  }
-
-  async function handleCreateRoute(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedElderId) return;
-    setError(null);
-    setBusy(true);
-
-    const { data, error } = await supabase
-      .from('routes')
-      .insert({ elder_id: selectedElderId, name: newRouteName })
-      .select('id, elder_id, name, path')
-      .single();
-    if (error || !data) {
-      setError(error?.message ?? 'Could not create route');
-      setBusy(false);
-      return;
-    }
-
-    setRoutes((prev) => [...prev, data]);
-    setSelectedRouteId(data.id);
-    setNotes([]);
-    setNewRouteName('');
-    setShowNewRouteForm(false);
-    setBusy(false);
   }
 
   // Demo-only stand-in for the not-yet-built live recording capture UI
@@ -229,9 +200,16 @@ export function RoutesPage() {
     setRecordings((prev) => prev.filter((r) => r.id !== recordingId));
   }
 
+  // All four fields mandatory for data clarity (user direction 2026-07-26) —
+  // enforced here as well as via the form's `required`/disabled-submit below,
+  // since a route note is meaningless to the elder-facing walking screen
+  // without a clear landmark+instruction, and to the drift detector without a
+  // real map pin to check position against.
+  const canSubmitNote = landmark.trim() !== '' && instruction.trim() !== '' && appliesNear.trim() !== '' && pinnedLat !== null && pinnedLng !== null;
+
   async function handleAddNote(e: FormEvent) {
     e.preventDefault();
-    if (!selectedRouteId) return;
+    if (!selectedRouteId || !canSubmitNote) return;
     setError(null);
     setBusy(true);
 
@@ -374,7 +352,7 @@ export function RoutesPage() {
 
       {selectedElderId && (
         <>
-          {routes.length === 0 && !showNewRouteForm && <p className="info">This elder has no routes yet — add one to start recording stops.</p>}
+          {routes.length === 0 && <p className="info">This elder has no routes yet — record a walk above, then promote it to a route to start adding stops.</p>}
 
           {routes.length > 0 && (
             <ul className="route-list" style={{ maxWidth: 400 }}>
@@ -392,28 +370,6 @@ export function RoutesPage() {
             </ul>
           )}
 
-          {!showNewRouteForm && (
-            <button type="button" className="btn-link" style={{ marginTop: 12 }} onClick={() => setShowNewRouteForm(true)}>
-              + Add route
-            </button>
-          )}
-
-          {showNewRouteForm && (
-            <form onSubmit={handleCreateRoute} className="card stack" style={{ marginTop: 16, maxWidth: 400 }}>
-              <label className="field">
-                <span>Route name</span>
-                <input type="text" value={newRouteName} onChange={(e) => setNewRouteName(e.target.value)} placeholder="Market walk" required />
-              </label>
-              <div className="link-row">
-                <button type="submit" className="btn" disabled={busy}>
-                  Create route
-                </button>
-                <button type="button" className="btn-link" onClick={() => setShowNewRouteForm(false)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
         </>
       )}
 
@@ -436,41 +392,47 @@ export function RoutesPage() {
 
           <div className="card">
             <h2 style={{ marginBottom: 16 }}>{selectedRoute.name}</h2>
-            <form onSubmit={handleAddNote}>
-              {selectedRoute.path && (
+            {selectedRoute.path && selectedRoute.path.coordinates.length > 0 ? (
+              <form onSubmit={handleAddNote}>
                 <p className="info" style={{ marginBottom: 12 }}>
                   {pinnedLat !== null && pinnedLng !== null
                     ? `📍 Pinned: ${pinnedLat.toFixed(5)}, ${pinnedLng.toFixed(5)}`
-                    : 'Click a point on the map to pin this stop\'s location (optional).'}
+                    : "Click a point on the map to pin this stop's location — required."}
                 </p>
-              )}
-              <label className="field">
-                <span>Landmark</span>
-                <input type="text" value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Playground on the right" required />
-              </label>
-              <label className="field">
-                <span>Instruction</span>
-                <input
-                  type="text"
-                  value={instruction}
-                  onChange={(e) => setInstruction(e.target.value)}
-                  placeholder="Turn left at the traffic light"
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>Applies near</span>
-                <input
-                  type="text"
-                  value={appliesNear}
-                  onChange={(e) => setAppliesNear(e.target.value)}
-                  placeholder="Chong Pang Market junction, Yishun Ave 5"
-                />
-              </label>
-              <button type="submit" className="btn" disabled={busy}>
-                Save route note
-              </button>
-            </form>
+                <label className="field">
+                  <span>Landmark</span>
+                  <input type="text" value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Playground on the right" required />
+                </label>
+                <label className="field">
+                  <span>Instruction</span>
+                  <input
+                    type="text"
+                    value={instruction}
+                    onChange={(e) => setInstruction(e.target.value)}
+                    placeholder="Turn left at the traffic light"
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Applies near</span>
+                  <input
+                    type="text"
+                    value={appliesNear}
+                    onChange={(e) => setAppliesNear(e.target.value)}
+                    placeholder="Chong Pang Market junction, Yishun Ave 5"
+                    required
+                  />
+                </label>
+                <button type="submit" className="btn" disabled={busy || !canSubmitNote}>
+                  Save route note
+                </button>
+              </form>
+            ) : (
+              <p className="info">
+                This route has no recorded path (created before map-pin labeling was required), so new stops can't be added — every
+                stop now needs a real map pin. Record a new walk and promote it to a route instead.
+              </p>
+            )}
 
             {notes.length > 0 && (
               <ul className="step-list">

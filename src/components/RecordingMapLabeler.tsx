@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MapContainer, TileLayer, Polyline, Marker, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Polyline, Marker, AttributionControl, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { lineString, point } from '@turf/helpers';
 import nearestPointOnLine from '@turf/nearest-point-on-line';
@@ -152,11 +152,22 @@ export function RecordingMapLabeler({
 
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-      <MapContainer center={center as [number, number]} zoom={17} minZoom={15} maxZoom={19} style={{ height: 320, width: '100%' }}>
+      <MapContainer
+        center={center as [number, number]}
+        zoom={17}
+        minZoom={15}
+        maxZoom={19}
+        style={{ height: 320, width: '100%' }}
+        attributionControl={false}
+      >
         <TileLayer
           url="https://www.onemap.gov.sg/maps/tiles/Default/{z}/{x}/{y}.png"
           attribution='<img src="https://www.onemap.gov.sg/web-assets/images/logo/om_logo.png" style="height:20px;width:20px"/>&nbsp;<a href="https://www.onemap.gov.sg/" target="_blank">OneMap</a>&nbsp;&copy;contributors&nbsp;&#124;&nbsp;<a href="https://www.sla.gov.sg/" target="_blank">Singapore Land Authority</a>'
         />
+        {/* OneMap's own logo/link/SLA credit is contractually required (their
+            Terms of Use); react-leaflet's default "Leaflet |" prefix in front
+            of it is not — Leaflet's BSD license doesn't mandate attribution. */}
+        <AttributionControl position="bottomright" prefix={false} />
         <FitToPath path={path} />
         <BoundTiles path={path} />
         <Polyline positions={path.coordinates.map(toLatLng)} pathOptions={{ color: '#1FBBB0', weight: 4 }} />

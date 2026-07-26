@@ -6,12 +6,15 @@ import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 
 const ESCALATION_POLL_MS = 8_000;
 
+type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
 type Alert = {
   id: string;
   detected_at: string;
   duration_off_route_seconds: number | null;
+  detected_lat: number | null;
+  detected_lng: number | null;
   tier2_notified_at: string | null;
-  walk_sessions: { elders: { id: string; name: string; phone: string | null } } | null;
+  walk_sessions: { elders: { id: string; name: string; phone: string | null } | null; routes: { path: GeoJsonLineString | null } | null } | null;
 };
 
 function minutesAgo(iso: string) {
@@ -57,7 +60,9 @@ export function AlertsPage() {
   async function loadAlerts() {
     const { data, error } = await supabase
       .from('drift_events')
-      .select('id, detected_at, duration_off_route_seconds, tier2_notified_at, walk_sessions(elders(id, name, phone))')
+      .select(
+        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(elders(id, name, phone), routes(path))'
+      )
       .eq('tier', 2)
       .is('resolved_at', null)
       .order('detected_at', { ascending: false });
@@ -152,7 +157,11 @@ export function AlertsPage() {
                 check-in.
               </p>
 
-              <DeviationMapCard />
+              <DeviationMapCard
+                path={alert.walk_sessions?.routes?.path ?? null}
+                driftLat={alert.detected_lat}
+                driftLng={alert.detected_lng}
+              />
 
               <div className="alert-actions">
                 {elder?.phone ? (
