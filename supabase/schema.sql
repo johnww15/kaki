@@ -136,6 +136,15 @@ create policy "linked caregiver updates elder" on elders
   for update using (
     exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
   );
+-- No UI wires this up yet (no "Delete elder" button exists) — this only
+-- closes the RLS gap. Deleting an elder cascades to ALL of their data:
+-- elder_caregivers, pairing_tokens, routes (+ route_notes), walk_sessions
+-- (+ drift_events), route_recordings. Any future "Delete elder" button
+-- should have a real confirmation step given that blast radius.
+create policy "linked caregiver deletes elder" on elders
+  for delete using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+  );
 
 -- pairing_tokens: caregiver creates/reads tokens for their own elders; anon can redeem (select+update) by token.
 create policy "caregiver manages own pairing tokens" on pairing_tokens

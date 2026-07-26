@@ -54,6 +54,24 @@ export function RoutesPage() {
     setPromotingId(null);
     loadRoutes(selectedElderId);
     loadRecordings(selectedElderId);
+
+    // Without this, a recording made on the elder's own device (or by the
+    // caregiver in another tab) never shows up here until something else
+    // happens to force a refetch — same gap AlertsPage already closed for
+    // drift_events. Scoped to this elder via `filter`, unlike AlertsPage's
+    // unfiltered subscription, since this page is already elder-scoped.
+    const channel = supabase
+      .channel(`route_recordings_${selectedElderId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'route_recordings', filter: `elder_id=eq.${selectedElderId}` },
+        () => loadRecordings(selectedElderId)
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [selectedElderId]);
 
   async function loadRoutes(elderId: string) {
@@ -158,6 +176,16 @@ export function RoutesPage() {
 
   async function handleStopRecording() {
     await recorder.stop();
+    if (selectedElderId) await loadRecordings(selectedElderId);
+  }
+
+  // Same reasoning as handleStopRecording above: discard() deletes the
+  // underlying row but has no way to know about (or update) this page's own
+  // `recordings` list — without this, a discarded recording that had
+  // already been fetched into the pending list (e.g. after a reload) stays
+  // behind as a stale, already-deleted phantom card.
+  async function handleDiscardRecording() {
+    await recorder.discard();
     if (selectedElderId) await loadRecordings(selectedElderId);
   }
 
@@ -272,7 +300,7 @@ export function RoutesPage() {
             <button type="button" className="btn btn-sm" onClick={recorder.resume}>
               Resume
             </button>
-            <button type="button" className="btn-link" onClick={recorder.discard}>
+            <button type="button" className="btn-link" onClick={handleDiscardRecording}>
               Discard
             </button>
           </div>

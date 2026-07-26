@@ -127,14 +127,18 @@ export function useRouteRecorder(elderId: string | null) {
     beginWatch();
   }
 
-  function discard() {
+  // Async and awaited by callers (not fire-and-forget) — a caller that
+  // wants to refresh its own list of recordings right after discarding
+  // needs the delete to have actually landed first, or the refetch can
+  // still include the just-discarded row.
+  async function discard() {
     const id = recordingIdRef.current;
     recordingIdRef.current = null;
     pointsRef.current = [];
     setPointCount(0);
     localStorage.removeItem(RECORDING_KEY);
     setStatus('idle');
-    if (id) supabase.from('route_recordings').delete().eq('id', id).then(() => {});
+    if (id) await supabase.from('route_recordings').delete().eq('id', id);
   }
 
   async function stop() {
