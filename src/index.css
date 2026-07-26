@@ -764,3 +764,36 @@ button, input, select, textarea {
   flex-direction: column;
   gap: 12px;
 }
+
+/* Final ticket "Threshold tuning UI/config" — per-elder proposal surface,
+   not wired to real detection (see ThresholdSettings.tsx). */
+.threshold-panel {
+  margin-top: 8px;
+  padding: 14px;
+  background: var(--color-bg-tint);
+  border-radius: var(--radius-card);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.threshold-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  align-items: center;
+  gap: 10px;
+}
+.threshold-label {
+  font-size: 13px;
+  color: var(--color-ink);
+}
+.threshold-value {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+  text-align: right;
+  min-width: 42px;
+}
+.threshold-row input[type='range'] {
+  accent-color: var(--color-brand);
+  width: 100%;
+}

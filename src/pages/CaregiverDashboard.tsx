@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../lib/AuthContext';
 import { useElders, type CaregiverElder } from '../lib/ElderContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
+import { ThresholdSettings } from '../components/ThresholdSettings';
 
 export function CaregiverDashboard() {
   const { session } = useAuth();
@@ -242,6 +243,7 @@ export function CaregiverDashboard() {
             <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleGenerateLink(elder.id)}>
               Get pairing link
             </button>
+            <ThresholdSettings elderName={elder.name} />
             {pairingLinks[elder.id] && (
               <div>
                 <span className="mono-label">Pairing link</span>
