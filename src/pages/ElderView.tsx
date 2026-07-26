@@ -1,15 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
 import { useRouteRecorder } from '../lib/useRouteRecorder';
+import { useDriftDetector, type RoutePath } from '../lib/useDriftDetector';
+import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
 import { type CaregiverContact, getCachedCaregiverContacts, fetchAndCacheCaregiverContacts } from '../lib/caregiverContact';
 import { getPendingResponse, setPendingResponse, clearPendingResponse } from '../lib/pendingResponse';
 import { CheckInScreen } from '../components/CheckInScreen';
+import { HelpFailsafeIndicator } from '../components/HelpFailsafeIndicator';
+
+const ESCALATION_POLL_MS = 8_000;
 
 type Route = { id: string; name: string };
 type RouteNote = { id: string; step_order: number; landmark: string; instruction: string };
+type PendingDrift = { id: string; tier: number; resolved_at: string | null; tier1_responded_at: string | null; tier1_response: 'ok' | 'help' | null };
 
 function arrowFor(instruction: string) {
   const lower = instruction.toLowerCase();
@@ -30,6 +36,12 @@ export function ElderView() {
   const [driftEventId, setDriftEventId] = useState<string | null>(null);
   const [walkSessionId, setWalkSessionId] = useState<string | null>(null);
   const [walkStarted, setWalkStarted] = useState(false);
+  const [routePath, setRoutePath] = useState<RoutePath | null>(null);
+  // Help-request fail-safe (SHINE-tracker/DECISIONS.md): tapping "I need
+  // help" doesn't fire tier 2 immediately — a 60s window opens, shown here as
+  // a pulsing indicator over the normal walking screen, before it auto-fires.
+  const [helpPendingId, setHelpPendingId] = useState<string | null>(null);
+  const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const resumeChecked = useRef(false);
 
   const recorder = useRouteRecorder(elderId);
@@ -87,13 +99,19 @@ export function ElderView() {
     const pending = getPendingResponse();
     if (!pending) return;
 
+    // 'help' only marks the fail-safe window as started here — the tier-2
+    // write itself happens later, via "Send now"/the 60s expiry, same as the
+    // live (non-retry) path in handleNeedHelp below.
     const update =
       pending.response === 'ok'
         ? { tier1_responded_at: pending.timestamp, tier1_response: 'ok' as const, resolved_at: pending.timestamp }
-        : { tier1_responded_at: pending.timestamp, tier1_response: 'help' as const, tier: 2, tier2_notified_at: pending.timestamp };
+        : { tier1_responded_at: pending.timestamp, tier1_response: 'help' as const };
 
     const { error } = await supabase.from('drift_events').update(update).eq('id', pending.driftEventId);
-    if (!error) clearPendingResponse();
+    if (!error) {
+      clearPendingResponse();
+      if (pending.response === 'help') setHelpPendingId(pending.driftEventId);
+    }
   }
 
   useEffect(() => {
@@ -105,10 +123,15 @@ export function ElderView() {
 
   async function loadRouteNotes(id: string) {
     const [{ data: route }, { data: routeNotes }] = await Promise.all([
-      supabase.from('routes').select('name').eq('id', id).single(),
+      supabase.from('routes').select('name, path').eq('id', id).single(),
       supabase.from('route_notes').select('id, step_order, landmark, instruction').eq('route_id', id).order('step_order'),
     ]);
     setRouteName(route?.name ?? null);
+    // Routes recorded before the GPS.md path feature (or old text-only
+    // "+ Add route" flow) have no path — graceful degradation, detection
+    // stays off and "Simulate drift" remains the only trigger.
+    const path = route?.path as RoutePath | null;
+    setRoutePath(path && path.coordinates?.length >= 2 ? path : null);
     setNotes(routeNotes ?? []);
   }
 
@@ -126,8 +149,35 @@ export function ElderView() {
       setStepIndex(saved.stepIndex);
       setWalkStarted(true);
       loadRouteNotes(saved.routeId);
+      resumePendingDrift(saved.walkSessionId);
     }
   }, [elderId]);
+
+  // GPS.md "Resume after reload": trust the DB, not in-memory state, for
+  // whatever check-in/fail-safe was mid-flight when the page reloaded.
+  async function resumePendingDrift(sessionId: string) {
+    const { data } = await supabase
+      .from('drift_events')
+      .select('id, tier, resolved_at, tier1_responded_at, tier1_response')
+      .eq('walk_session_id', sessionId)
+      .eq('tier', 1)
+      .is('resolved_at', null)
+      .order('detected_at', { ascending: false })
+      .limit(1)
+      .maybeSingle<PendingDrift>();
+    if (!data) return;
+
+    if (data.tier1_response === 'help' && data.tier1_responded_at) {
+      setHelpPendingId(data.id);
+    } else if (!data.tier1_responded_at) {
+      setDriftEventId(data.id);
+      setCheckInOpen(true);
+    }
+    // Either branch may already be past its window (e.g. reloaded after a
+    // long time away) — the escalation poll effect below runs immediately on
+    // mount too and will resolve that in one tick rather than duplicating
+    // the "is it stale" check here.
+  }
 
   // Keep localStorage's step in sync while a walk is in progress, so a
   // refresh mid-walk resumes at the right stop (and right route) instead of
@@ -136,6 +186,58 @@ export function ElderView() {
     if (!walkSessionId || !routeId || !walkStarted) return;
     setWalkSession({ walkSessionId, routeId, stepIndex });
   }, [walkSessionId, routeId, stepIndex, walkStarted]);
+
+  const handleDrift = useCallback((eventId: string) => {
+    setDriftEventId(eventId);
+    setCheckInOpen(true);
+  }, []);
+
+  // Paused while a check-in/fail-safe is already in flight (avoids a second
+  // tier-1 firing on top of an unresolved one) — re-arms automatically once
+  // resolved, since `enabled` flips back to true and useDriftDetector's
+  // effect re-runs fresh (see its own comment on why that's safe).
+  useDriftDetector({
+    enabled:
+      walkStarted &&
+      !recordingMode &&
+      !checkInOpen &&
+      !helpPendingId &&
+      notes !== null &&
+      stepIndex < (notes?.length ?? 0),
+    routePath,
+    walkSessionId,
+    onDrift: handleDrift,
+  });
+
+  // Fail-safe timer + tier1 silent-timeout, both handled the same way: poll
+  // a global sweep (also run from AlertsPage, so the caregiver side catches
+  // it even if this tab is closed) then re-sync local UI state from
+  // whichever row is currently active here. Runs once immediately on
+  // entering either state (covers already-stale rows on resume) plus every
+  // ESCALATION_POLL_MS while pending.
+  useEffect(() => {
+    const activeId = driftEventId ?? helpPendingId;
+    if (!activeId) return;
+
+    let cancelled = false;
+    async function tick() {
+      await escalateStaleDriftEvents();
+      const { data } = await supabase.from('drift_events').select('tier, resolved_at').eq('id', activeId).single();
+      if (cancelled || !data) return;
+      if (data.tier === 2 || data.resolved_at) {
+        setCheckInOpen(false);
+        setDriftEventId(null);
+        setHelpPendingId(null);
+        setActionSheetOpen(false);
+      }
+    }
+    tick();
+    const interval = window.setInterval(tick, ESCALATION_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [driftEventId, helpPendingId]);
 
   // Mark the walk complete once the elder reaches the end — fires once,
   // guarded by walkSessionId/notes not changing again after arrival.
@@ -186,6 +288,21 @@ export function ElderView() {
     setWalkStarted(true);
     await loadRouteNotes(route.id);
     setWalkSession({ walkSessionId: data.id, routeId: route.id, stepIndex: 0 });
+  }
+
+  // The completion effect above already clears the localStorage resume
+  // pointer once a walk finishes, but never resets in-memory state — without
+  // this, the elder was stuck on "You've arrived!" until a full page reload
+  // (only the reload path re-checks localStorage and falls through to the
+  // route picker). Bug: no in-session way back to picking another walk.
+  function handleResetWalk() {
+    setWalkStarted(false);
+    setWalkSessionId(null);
+    setRouteId(null);
+    setRouteName(null);
+    setNotes(null);
+    setRoutePath(null);
+    setStepIndex(0);
   }
 
   // Manual demo trigger for Tier 1 stands in for GPS-based drift detection.
@@ -242,25 +359,46 @@ export function ElderView() {
     setCheckInOpen(false);
   }
 
+  // Help-request fail-safe (DECISIONS.md, locked 2026-07-25): tapping "I
+  // need help" does NOT fire tier 2 immediately. It opens a 60s window —
+  // elder returns to the normal walking screen with a pulsing indicator, no
+  // countdown — during which they can cancel or send now. No action within
+  // 60s auto-escalates (handled by the escalation poll effect below).
   async function handleNeedHelp() {
     if (driftEventId) {
       const timestamp = new Date().toISOString();
       const { error } = await supabase
         .from('drift_events')
-        .update({
-          tier1_responded_at: timestamp,
-          tier1_response: 'help',
-          tier: 2,
-          tier2_notified_at: timestamp,
-        })
+        .update({ tier1_responded_at: timestamp, tier1_response: 'help' })
         .eq('id', driftEventId);
       if (error) setPendingResponse({ driftEventId, response: 'help', timestamp });
+      setHelpPendingId(driftEventId);
     }
-    // Per README, the elder's phone shows nothing further either way once
-    // Tier 2 fires — the fail-safe timer + pending-alarm circle ticket
-    // (TICKETS.md) will sit between this tap and the write above.
     setDriftEventId(null);
     setCheckInOpen(false);
+  }
+
+  async function handleSendNow() {
+    if (!helpPendingId) return;
+    await supabase
+      .from('drift_events')
+      .update({ tier: 2, tier2_notified_at: new Date().toISOString() })
+      .eq('id', helpPendingId);
+    setHelpPendingId(null);
+    setActionSheetOpen(false);
+  }
+
+  // "I'm okay" after all — downgrades the pending 'help' response to a
+  // resolved 'ok', same end state as a normal Fine tap on tier 1.
+  async function handleCancelHelp() {
+    if (!helpPendingId) return;
+    const timestamp = new Date().toISOString();
+    await supabase
+      .from('drift_events')
+      .update({ tier1_response: 'ok', resolved_at: timestamp })
+      .eq('id', helpPendingId);
+    setHelpPendingId(null);
+    setActionSheetOpen(false);
   }
 
   if (!elderId) {
@@ -413,9 +551,14 @@ export function ElderView() {
           <p className="walk-instruction">You've arrived!</p>
           <p className="walk-landmark">Nice walk, {name ?? 'there'}.</p>
         </div>
-        <Link to="/elder/diary" className="btn-quiet">
-          View this week's walks
-        </Link>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
+          <button type="button" className="btn-elder-primary" onClick={handleResetWalk}>
+            Pick another walk
+          </button>
+          <Link to="/elder/diary" className="btn-quiet">
+            View this week's walks
+          </Link>
+        </div>
       </section>
     );
   }
@@ -429,38 +572,50 @@ export function ElderView() {
   const current = notes[stepIndex];
 
   return (
-    <section id="elder" className="phone-screen">
-      <div className="walk-top">
-        <span className="walk-progress-label">
-          Stop {stepIndex + 1} of {notes.length}
-        </span>
-        {routeName && <span className="walk-route-name">{routeName}</span>}
-        {!isOnline && <span className="badge badge-warning">No internet connection</span>}
-      </div>
-
-      <div className="walk-middle">
-        <span className="walk-arrow">{arrowFor(current.instruction)}</span>
-        <p className="walk-instruction">{current.instruction}</p>
-        <p className="walk-landmark">{current.landmark}</p>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-        <div className="step-dots">
-          {notes.map((note, i) => (
-            <span key={note.id} className={`step-dot${i === stepIndex ? ' active' : ''}`} />
-          ))}
+    <>
+      <section id="elder" className="phone-screen">
+        <div className="walk-top">
+          <span className="walk-progress-label">
+            Stop {stepIndex + 1} of {notes.length}
+          </span>
+          {routeName && <span className="walk-route-name">{routeName}</span>}
+          {!isOnline && <span className="badge badge-warning">No internet connection</span>}
         </div>
-        {/* Manual advance/drift-trigger stand in for GPS until the
-            mockGpsFeed/real-GPS/drift-detection tickets wire this for real. */}
-        <div style={{ display: 'flex', gap: 20 }}>
-          <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
-            I've arrived at this stop
-          </button>
-          <button type="button" className="btn-quiet" onClick={handleSimulateDrift}>
-            Simulate drift
-          </button>
+
+        <div className="walk-middle">
+          <span className="walk-arrow">{arrowFor(current.instruction)}</span>
+          <p className="walk-instruction">{current.instruction}</p>
+          <p className="walk-landmark">{current.landmark}</p>
         </div>
-      </div>
-    </section>
+
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+          <div className="step-dots">
+            {notes.map((note, i) => (
+              <span key={note.id} className={`step-dot${i === stepIndex ? ' active' : ''}`} />
+            ))}
+          </div>
+          {/* Manual override, kept alongside real detection (routePath !=
+              null) per DECISIONS.md — also the only trigger on routes with
+              no recorded path (graceful degradation, see GPS.md). */}
+          <div style={{ display: 'flex', gap: 20 }}>
+            <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
+              I've arrived at this stop
+            </button>
+            <button type="button" className="btn-quiet" onClick={handleSimulateDrift}>
+              Simulate drift
+            </button>
+          </div>
+        </div>
+      </section>
+      {helpPendingId && (
+        <HelpFailsafeIndicator
+          open={actionSheetOpen}
+          onOpen={() => setActionSheetOpen(true)}
+          onClose={() => setActionSheetOpen(false)}
+          onSendNow={handleSendNow}
+          onCancel={handleCancelHelp}
+        />
+      )}
+    </>
   );
 }

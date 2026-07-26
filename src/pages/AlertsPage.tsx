@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 import { DeviationMapCard } from '../components/DeviationMapCard';
+import { escalateStaleDriftEvents } from '../lib/driftEscalation';
+
+const ESCALATION_POLL_MS = 8_000;
 
 type Alert = {
   id: string;
@@ -38,6 +41,17 @@ export function AlertsPage() {
     return () => {
       supabase.removeChannel(channel);
     };
+  }, []);
+
+  // Fail-safe path: catches a stale tier-1 drift_event even if the elder's
+  // own device is closed/backgrounded and never runs its matching poll in
+  // ElderView — the caregiver dashboard is the side that actually needs the
+  // tier-2 signal, so it shouldn't depend on the elder's tab being alive.
+  // The realtime subscription above picks up the resulting tier flip
+  // instantly; this loop doesn't need to touch `alerts` itself.
+  useEffect(() => {
+    const interval = window.setInterval(escalateStaleDriftEvents, ESCALATION_POLL_MS);
+    return () => window.clearInterval(interval);
   }, []);
 
   async function loadAlerts() {

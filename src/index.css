@@ -721,3 +721,46 @@ button, input, select, textarea {
   background: var(--color-bg-tint);
   border-radius: var(--radius-card);
 }
+
+/* Help-request fail-safe (Final ticket) — pulsing indicator over the normal
+   walking screen while the 60s window is open, plus its action-sheet. */
+@keyframes failsafe-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); }
+  50% { box-shadow: 0 0 0 14px rgba(229, 72, 77, 0); }
+}
+.failsafe-pulse {
+  position: fixed;
+  bottom: 28px;
+  right: 28px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: var(--color-danger);
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  cursor: pointer;
+  animation: failsafe-pulse 1.6s ease-out infinite;
+  z-index: 10;
+}
+.action-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 20;
+}
+.action-sheet {
+  width: 100%;
+  max-width: 420px;
+  background: var(--color-surface);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  padding: 24px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
