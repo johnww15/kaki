@@ -4,6 +4,7 @@ import L from 'leaflet';
 import { lineString, point } from '@turf/helpers';
 import nearestPointOnLine from '@turf/nearest-point-on-line';
 import 'leaflet/dist/leaflet.css';
+import { RouteArrowhead } from './RouteArrowhead';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
@@ -125,6 +126,7 @@ export function RecordingMapLabeler({
   const [rejection, setRejection] = useState<string | null>(null);
   const center = path.coordinates.length > 0 ? toLatLng(path.coordinates[0]) : [1.3521, 103.8198];
   const pathFeature = useMemo(() => lineString(path.coordinates), [path]);
+  const latLngPath = useMemo(() => path.coordinates.map(toLatLng), [path]);
 
   // The forward-progress check is relative to the most recently placed stop
   // that actually has coordinates — a note saved without pinning a location
@@ -170,7 +172,8 @@ export function RecordingMapLabeler({
         <AttributionControl position="bottomright" prefix={false} />
         <FitToPath path={path} />
         <BoundTiles path={path} />
-        <Polyline positions={path.coordinates.map(toLatLng)} pathOptions={{ color: '#1FBBB0', weight: 4 }} />
+        <Polyline positions={latLngPath} pathOptions={{ color: '#1FBBB0', weight: 4 }} />
+        <RouteArrowhead points={latLngPath} color="#1FBBB0" />
         {/* interactive={false} so these purely-informational pins can't
             swallow a click meant for the map underneath them — otherwise
             clicking near an existing stop to place the next one silently

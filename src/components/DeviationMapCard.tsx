@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { MapContainer, TileLayer, Polyline, CircleMarker, AttributionControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { RouteArrowhead } from './RouteArrowhead';
 
 type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
 
@@ -59,6 +60,7 @@ export function DeviationMapCard({
 
   const driftPoint = driftLat !== null && driftLng !== null ? ([driftLat, driftLng] as [number, number]) : null;
   const center = toLatLng(path.coordinates[0]);
+  const latLngPath = path.coordinates.map(toLatLng);
 
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -72,7 +74,8 @@ export function DeviationMapCard({
         <AttributionControl position="bottomright" prefix={false} />
 
         <FitToScene path={path} driftPoint={driftPoint} />
-        <Polyline positions={path.coordinates.map(toLatLng)} pathOptions={{ color: '#1FBBB0', weight: 4, dashArray: '8 6' }} />
+        <Polyline positions={latLngPath} pathOptions={{ color: '#1FBBB0', weight: 4, dashArray: '8 6' }} />
+        <RouteArrowhead points={latLngPath} color="#1FBBB0" />
         {driftPoint && (
           <CircleMarker
             center={driftPoint}
