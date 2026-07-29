@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { useElders } from '../lib/ElderContext';
 import { useRouteRecorder } from '../lib/useRouteRecorder';
-import { CaregiverLayout } from '../components/CaregiverLayout';
 import { RouteMapCard } from '../components/RouteMapCard';
 import { RecordingMapLabeler } from '../components/RecordingMapLabeler';
+import { useElderDashboardContext } from './ElderDashboardPage';
 
 type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
 type Route = { id: string; elder_id: string; name: string; path: GeoJsonLineString | null };
@@ -19,9 +18,8 @@ type RouteNote = {
 };
 type RouteRecording = { id: string; elder_id: string; path: GeoJsonLineString | null; created_at: string };
 
-export function RoutesPage() {
-  const { elders, error: eldersError } = useElders();
-  const [selectedElderId, setSelectedElderId] = useState<string | null>(null);
+export function ElderRoutesTab() {
+  const { elderId } = useElderDashboardContext();
   const [routes, setRoutes] = useState<Route[]>([]);
   const [recordings, setRecordings] = useState<RouteRecording[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -38,19 +36,14 @@ export function RoutesPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const recorder = useRouteRecorder(selectedElderId);
+  const recorder = useRouteRecorder(elderId);
 
   useEffect(() => {
-    if (elders.length > 0) setSelectedElderId((current) => current ?? elders[0].id);
-  }, [elders]);
-
-  useEffect(() => {
-    if (!selectedElderId) return;
     setSelectedRouteId(null);
     setNotes([]);
     setPromotingId(null);
-    loadRoutes(selectedElderId);
-    loadRecordings(selectedElderId);
+    loadRoutes(elderId);
+    loadRecordings(elderId);
 
     // Without this, a recording made on the elder's own device (or by the
     // caregiver in another tab) never shows up here until something else
@@ -58,18 +51,18 @@ export function RoutesPage() {
     // drift_events. Scoped to this elder via `filter`, unlike AlertsPage's
     // unfiltered subscription, since this page is already elder-scoped.
     const channel = supabase
-      .channel(`route_recordings_${selectedElderId}`)
+      .channel(`route_recordings_${elderId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'route_recordings', filter: `elder_id=eq.${selectedElderId}` },
-        () => loadRecordings(selectedElderId)
+        { event: '*', schema: 'public', table: 'route_recordings', filter: `elder_id=eq.${elderId}` },
+        () => loadRecordings(elderId)
       )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [selectedElderId]);
+  }, [elderId]);
 
   async function loadRoutes(elderId: string) {
     const { data, error } = await supabase
@@ -120,7 +113,6 @@ export function RoutesPage() {
   // Inserts a real route_recordings row with a plausible short path so the
   // promote/label flow can be exercised without needing the SQL editor.
   async function handleSimulateRecording() {
-    if (!selectedElderId) return;
     setError(null);
     setBusy(true);
 
@@ -134,20 +126,20 @@ export function RoutesPage() {
       ],
     };
 
-    const { error } = await supabase.from('route_recordings').insert({ elder_id: selectedElderId, path });
+    const { error } = await supabase.from('route_recordings').insert({ elder_id: elderId, path });
     if (error) {
       setError(error.message);
       setBusy(false);
       return;
     }
 
-    await loadRecordings(selectedElderId);
+    await loadRecordings(elderId);
     setBusy(false);
   }
 
   async function handleStopRecording() {
     await recorder.stop();
-    if (selectedElderId) await loadRecordings(selectedElderId);
+    await loadRecordings(elderId);
   }
 
   // Same reasoning as handleStopRecording above: discard() deletes the
@@ -157,23 +149,24 @@ export function RoutesPage() {
   // behind as a stale, already-deleted phantom card.
   async function handleDiscardRecording() {
     await recorder.discard();
-    if (selectedElderId) await loadRecordings(selectedElderId);
+    await loadRecordings(elderId);
   }
 
   // Turns a pending GPS recording into a real, usable route — copies the
   // recorded path across, then drops straight into the existing note editor
-  // so the caregiver can label it. The recording itself isn't deleted here;
-  // that's a separate, caregiver-initiated action (see handleDeleteRecording)
-  // per GPS.md — "left for the caregiver to delete manually," not automatic.
+  // so the caregiver can label it. The recording is deleted right after —
+  // once promoted, the pending row has no further purpose and leaving it
+  // around looked like unfinished work sitting next to its own finished
+  // route (user-reported 2026-07-29). Best-effort: if the delete fails, the
+  // route still exists and the recording just needs manual cleanup.
   async function handlePromote(e: FormEvent, recording: RouteRecording) {
     e.preventDefault();
-    if (!selectedElderId) return;
     setError(null);
     setBusy(true);
 
     const { data, error } = await supabase
       .from('routes')
-      .insert({ elder_id: selectedElderId, name: promoteName, path: recording.path })
+      .insert({ elder_id: elderId, name: promoteName, path: recording.path })
       .select('id, elder_id, name, path')
       .single();
     if (error || !data) {
@@ -182,7 +175,10 @@ export function RoutesPage() {
       return;
     }
 
+    await supabase.from('route_recordings').delete().eq('id', recording.id);
+
     setRoutes((prev) => [...prev, data]);
+    setRecordings((prev) => prev.filter((r) => r.id !== recording.id));
     setSelectedRouteId(data.id);
     setNotes([]);
     setPromotingId(null);
@@ -237,40 +233,14 @@ export function RoutesPage() {
     setBusy(false);
   }
 
-  const selectedElder = elders.find((e) => e.id === selectedElderId);
   const selectedRoute = routes.find((r) => r.id === selectedRouteId);
 
   return (
-    <CaregiverLayout active="routes">
-      <div className="page-header">
-        <h1>Route notes</h1>
-        <p>{selectedElder ? `Recording routes for ${selectedElder.name}` : 'Pick an elder to record a route for.'}</p>
-      </div>
+    <div style={{ marginTop: 16 }}>
+      {(error || recorder.error) && <p className="error">{error ?? recorder.error}</p>}
 
-      {elders.length > 1 && (
-        <label className="field" style={{ maxWidth: 320 }}>
-          <span>Elder</span>
-          <select
-            value={selectedElderId ?? ''}
-            onChange={(e) => setSelectedElderId(e.target.value)}
-            disabled={recorder.status === 'recording'}
-            style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15 }}
-          >
-            {elders.map((elder) => (
-              <option key={elder.id} value={elder.id}>
-                {elder.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-
-      {(error || eldersError || recorder.error) && <p className="error">{error ?? eldersError ?? recorder.error}</p>}
-
-      {elders.length === 0 && <p className="info">No elders yet — add one from the Elders tab first.</p>}
-
-      {selectedElderId && recorder.status === 'pending-resume' && (
-        <div className="card" style={{ marginTop: 16, maxWidth: 400 }}>
+      {recorder.status === 'pending-resume' && (
+        <div className="card" style={{ marginBottom: 16, maxWidth: 400 }}>
           <p className="info" style={{ marginBottom: 12 }}>
             You have an unfinished recording ({recorder.pointCount} points) — resume it, or discard it?
           </p>
@@ -285,8 +255,8 @@ export function RoutesPage() {
         </div>
       )}
 
-      {selectedElderId && recorder.status === 'recording' && (
-        <div className="card" style={{ marginTop: 16, maxWidth: 400 }}>
+      {recorder.status === 'recording' && (
+        <div className="card" style={{ marginBottom: 16, maxWidth: 400 }}>
           <p className="info" style={{ marginBottom: 12 }}>
             Recording… {recorder.pointCount} points captured.
           </p>
@@ -296,8 +266,8 @@ export function RoutesPage() {
         </div>
       )}
 
-      {selectedElderId && recorder.status === 'idle' && (
-        <div className="link-row" style={{ marginTop: 16 }}>
+      {recorder.status === 'idle' && (
+        <div className="link-row" style={{ marginBottom: 16 }}>
           <button type="button" className="btn btn-sm" onClick={recorder.start}>
             Record a new route
           </button>
@@ -307,7 +277,7 @@ export function RoutesPage() {
         </div>
       )}
 
-      {selectedElderId && recordings.length > 0 && (
+      {recordings.length > 0 && (
         <ul className="route-list" style={{ maxWidth: 400 }}>
           {recordings.map((recording) => (
             <li key={recording.id} className="card" style={{ borderStyle: 'dashed' }}>
@@ -350,27 +320,22 @@ export function RoutesPage() {
         </ul>
       )}
 
-      {selectedElderId && (
-        <>
-          {routes.length === 0 && <p className="info">This elder has no routes yet — record a walk above, then promote it to a route to start adding stops.</p>}
+      {routes.length === 0 && <p className="info">No routes yet — record a walk above, then promote it to a route to start adding stops.</p>}
 
-          {routes.length > 0 && (
-            <ul className="route-list" style={{ maxWidth: 400 }}>
-              {routes.map((route) => (
-                <li key={route.id}>
-                  <button
-                    type="button"
-                    className={`route-item${route.id === selectedRouteId ? ' active' : ''}`}
-                    onClick={() => handleSelectRoute(route)}
-                  >
-                    {route.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-        </>
+      {routes.length > 0 && (
+        <ul className="route-list" style={{ maxWidth: 400 }}>
+          {routes.map((route) => (
+            <li key={route.id}>
+              <button
+                type="button"
+                className={`route-item${route.id === selectedRouteId ? ' active' : ''}`}
+                onClick={() => handleSelectRoute(route)}
+              >
+                {route.name}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
 
       {selectedRoute && (
@@ -448,6 +413,6 @@ export function RoutesPage() {
           </div>
         </div>
       )}
-    </CaregiverLayout>
+    </div>
   );
 }
