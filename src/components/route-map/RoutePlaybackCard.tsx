@@ -14,13 +14,17 @@ function toLatLng([lng, lat]: [number, number]): [number, number] {
 
 const PLAYBACK_STEP_MS = 80;
 
-function FitToScene({ planned, actual }: { planned: [number, number][]; actual: [number, number][] }) {
+// Fits to whichever set of points is currently focused — both by default,
+// just the actual (orange) trace after "Replay", just the planned (teal)
+// route after "Route". Deliberately keyed off the full point set, not the
+// progressively-drawn replay slice, so the view doesn't keep re-fitting on
+// every animation frame.
+function FitToScene({ points }: { points: [number, number][] }) {
   const map = useMap();
   useEffect(() => {
-    const points = [...planned, ...actual];
     if (points.length === 0) return;
     map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
-  }, [map, planned, actual]);
+  }, [map, points]);
   return null;
 }
 
@@ -33,7 +37,17 @@ export function RoutePlaybackCard({ routePath, actualPath }: { routePath: GeoJso
   const plannedLatLng = useMemo(() => routePath?.coordinates.map(toLatLng) ?? [], [routePath]);
 
   const [drawnCount, setDrawnCount] = useState(actualLatLng.length);
+  const [focus, setFocus] = useState<'both' | 'actual' | 'planned'>('both');
   const timerRef = useRef<number | null>(null);
+
+  // Memoized so its identity is stable across renders that don't actually
+  // change the focus/source points — otherwise FitToScene's effect (keyed on
+  // this array) would re-fit the map on every 80ms replay animation tick.
+  const focusedPoints = useMemo(() => {
+    if (focus === 'planned') return plannedLatLng;
+    if (focus === 'actual') return actualLatLng;
+    return [...plannedLatLng, ...actualLatLng];
+  }, [focus, plannedLatLng, actualLatLng]);
 
   useEffect(() => {
     // Start fully drawn (whole trace visible) — "Replay" re-runs the
@@ -42,6 +56,7 @@ export function RoutePlaybackCard({ routePath, actualPath }: { routePath: GeoJso
   }, [actualLatLng]);
 
   function handleReplay() {
+    setFocus('actual');
     if (timerRef.current !== null) window.clearInterval(timerRef.current);
     setDrawnCount(0);
     timerRef.current = window.setInterval(() => {
@@ -54,6 +69,10 @@ export function RoutePlaybackCard({ routePath, actualPath }: { routePath: GeoJso
         return next;
       });
     }, PLAYBACK_STEP_MS);
+  }
+
+  function handleShowRoute() {
+    setFocus('planned');
   }
 
   useEffect(() => {
@@ -78,7 +97,7 @@ export function RoutePlaybackCard({ routePath, actualPath }: { routePath: GeoJso
         />
         <AttributionControl position="bottomright" prefix={false} />
 
-        <FitToScene planned={plannedLatLng} actual={actualLatLng} />
+        <FitToScene points={focusedPoints} />
         {plannedLatLng.length > 0 && (
           <>
             <Polyline positions={plannedLatLng} pathOptions={{ color: '#1FBBB0', weight: 4, dashArray: '8 6' }} />
@@ -94,6 +113,11 @@ export function RoutePlaybackCard({ routePath, actualPath }: { routePath: GeoJso
         <button type="button" className="btn-link" onClick={handleReplay}>
           Replay
         </button>
+        {plannedLatLng.length > 0 && (
+          <button type="button" className="btn-link" onClick={handleShowRoute}>
+            Route
+          </button>
+        )}
       </div>
     </div>
   );
