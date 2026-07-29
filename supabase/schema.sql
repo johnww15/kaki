@@ -46,16 +46,34 @@ create table pairing_tokens (
   redeemed_at timestamptz
 );
 
+-- Named GPS point, elder-scoped (no cross-elder dedup — the same physical
+-- spot can be "home" for elder A and "elder A's home" for elder B, as two
+-- separate rows). Named by whoever recorded a walk (caregiver or elder),
+-- right after they stop recording, labeling that recording's own start/end
+-- coordinate — see SHINE-tracker/GPS.md.
+create table landmarks (
+  id uuid primary key default gen_random_uuid(),
+  elder_id uuid not null references elders(id) on delete cascade,
+  lat double precision not null,
+  lng double precision not null,
+  name text not null,
+  created_at timestamptz not null default now()
+);
+
 -- A named walking route belonging to an elder (e.g. "Market walk"). `path` is
 -- a GeoJSON LineString copied over from a promoted route_recordings row —
 -- nullable, since a route created via the plain text-only note flow (no GPS
 -- recording involved) never gets one. A null path means "no real drift
 -- detection possible for this route," not a bug — see SHINE-tracker/GPS.md.
+-- `start_landmark_id`/`destination_landmark_id` are copied across from the
+-- promoted recording the same way `path` is.
 create table routes (
   id uuid primary key default gen_random_uuid(),
   elder_id uuid not null references elders(id) on delete cascade,
   name text not null,
   path jsonb,
+  start_landmark_id uuid references landmarks(id) on delete set null,
+  destination_landmark_id uuid references landmarks(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
@@ -76,25 +94,38 @@ create table route_notes (
 -- Created by whoever (caregiver or elder device) starts a "record my walk"
 -- session; path is a GeoJSON LineString ({type, coordinates: [[lng,lat],...]},
 -- note the GeoJSON lng/lat order — opposite of applies_near_lat/lng above).
--- A caregiver later "promotes" this into a real routes row (path copied
--- across) once they've added route_notes to it; a route with no notes isn't
--- considered usable/walkable yet. This table can then be deleted, or left
--- for the caregiver to delete manually later.
+-- `start_landmark_id`/`destination_landmark_id` are set right after Stop,
+-- once whoever recorded has named the start/end point (see `landmarks`).
+-- A caregiver later "promotes" this into a real routes row (path + landmark
+-- ids copied across) once they've added route_notes to it; a route with no
+-- notes isn't considered usable/walkable yet. This table can then be
+-- deleted, or left for the caregiver to delete manually later.
 create table route_recordings (
   id uuid primary key default gen_random_uuid(),
   elder_id uuid not null references elders(id) on delete cascade,
   path jsonb not null default '{"type": "LineString", "coordinates": []}'::jsonb,
+  start_landmark_id uuid references landmarks(id) on delete set null,
+  destination_landmark_id uuid references landmarks(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
--- One walk = one traversal of a route by the elder.
+-- One walk = one traversal of a route by the elder. `actual_path` is the
+-- elder's real GPS trace during the walk (GeoJSON LineString, same
+-- [lng,lat] shape as routes.path, no per-point timestamps — a simple
+-- progressive-draw replay, not a time-accurate scrubber). Captured off the
+-- same watchPosition tick useDriftDetector already runs, flushed
+-- periodically through the walk (not just at the end) so a mid-walk
+-- connection loss still leaves most of the route persisted — used for
+-- diary playback and, per SHINE-tracker/GPS.md, real context on a tier2
+-- alert map. No extra RLS gate: same visibility as the rest of the row.
 create table walk_sessions (
   id uuid primary key default gen_random_uuid(),
   elder_id uuid not null references elders(id) on delete cascade,
   route_id uuid not null references routes(id) on delete cascade,
   started_at timestamptz not null default now(),
   ended_at timestamptz,
-  status text not null default 'active' check (status in ('active', 'completed', 'abandoned'))
+  status text not null default 'active' check (status in ('active', 'completed', 'abandoned')),
+  actual_path jsonb not null default '{"type": "LineString", "coordinates": []}'::jsonb
 );
 
 -- A single drift/disorientation incident within a walk session.
@@ -120,6 +151,7 @@ alter table caregivers enable row level security;
 alter table elders enable row level security;
 alter table elder_caregivers enable row level security;
 alter table pairing_tokens enable row level security;
+alter table landmarks enable row level security;
 alter table routes enable row level security;
 alter table route_notes enable row level security;
 alter table route_recordings enable row level security;
@@ -159,8 +191,8 @@ create policy "linked caregiver updates elder" on elders
 -- No UI wires this up yet (no "Delete elder" button exists) — this only
 -- closes the RLS gap. Deleting an elder cascades to ALL of their data:
 -- elder_caregivers, pairing_tokens, routes (+ route_notes), walk_sessions
--- (+ drift_events), route_recordings. Any future "Delete elder" button
--- should have a real confirmation step given that blast radius.
+-- (+ drift_events), route_recordings, landmarks. Any future "Delete elder"
+-- button should have a real confirmation step given that blast radius.
 create policy "linked caregiver deletes elder" on elders
   for delete using (
     exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
@@ -175,6 +207,16 @@ create policy "anon redeems pairing token" on pairing_tokens
   for select to anon using (true);
 create policy "anon marks token redeemed" on pairing_tokens
   for update to anon using (true);
+
+-- landmarks: same anon/caregiver split as route_recordings/walk_sessions —
+-- anon (elder device, no login) can't be scoped tighter than "any anon
+-- request," caregiver access scoped via elder_caregivers as usual.
+create policy "anon manages landmarks" on landmarks
+  for all to anon using (true) with check (true);
+create policy "caregiver manages landmarks" on landmarks
+  for all using (
+    exists (select 1 from elder_caregivers ec where ec.elder_id = landmarks.elder_id and ec.caregiver_id = auth.uid())
+  );
 
 -- Routes / route_notes: caregiver manages their elders' routes; anon (elder app) reads only.
 create policy "caregiver manages routes" on routes

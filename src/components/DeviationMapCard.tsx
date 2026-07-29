@@ -12,33 +12,48 @@ function toLatLng([lng, lat]: [number, number]): [number, number] {
   return [lat, lng];
 }
 
-function FitToScene({ path, driftPoint }: { path: GeoJsonLineString; driftPoint: [number, number] | null }) {
+function FitToScene({
+  plannedPath,
+  actualPath,
+  driftPoint,
+}: {
+  plannedPath: GeoJsonLineString | null;
+  actualPath: GeoJsonLineString | null;
+  driftPoint: [number, number] | null;
+}) {
   const map = useMap();
   useEffect(() => {
-    const points = path.coordinates.map(toLatLng);
+    const points = [...(plannedPath?.coordinates.map(toLatLng) ?? []), ...(actualPath?.coordinates.map(toLatLng) ?? [])];
     if (driftPoint) points.push(driftPoint);
     if (points.length === 0) return;
     map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
-  }, [map, path, driftPoint]);
+  }, [map, plannedPath, actualPath, driftPoint]);
   return null;
 }
 
-// Real map for the caregiver's tier-2 alert — the planned route (path) plus,
-// when the drift was detected by real GPS (not "Simulate drift"/the demo test
-// alert, both of which have no real reading), the elder's actual last-known
-// position. Falls back to the abstract SVG diagram when there's no path to
-// draw at all — same "no real map tiles" case as RouteMapCard's legacy
-// no-path routes.
+// Real map for the caregiver's tier-2 alert — the planned route (path), the
+// elder's actual GPS trace so far (actualPath, walk_sessions.actual_path —
+// see SHINE-tracker/GPS.md), and, when the drift was detected by real GPS
+// (not "Simulate drift"/the demo test alert, both of which have no real
+// reading), the elder's last-known position. actualPath gives the caregiver
+// real context to judge severity, and is what's left to go on if the
+// elder's connection drops mid-walk. Falls back to the abstract SVG diagram
+// only when there's neither a planned nor an actual path to draw at all.
 export function DeviationMapCard({
   path,
+  actualPath,
   driftLat,
   driftLng,
 }: {
   path: GeoJsonLineString | null;
+  actualPath: GeoJsonLineString | null;
   driftLat: number | null;
   driftLng: number | null;
 }) {
-  if (!path || path.coordinates.length === 0) {
+  const hasPlanned = !!path && path.coordinates.length > 0;
+  const hasActual = !!actualPath && actualPath.coordinates.length > 0;
+
+  if (!hasPlanned && !hasActual) {
     return (
       <div className="card">
         <svg viewBox="0 0 360 240" width="100%" role="img" aria-label="Route deviation diagram (no recorded path for this route)">
@@ -59,8 +74,9 @@ export function DeviationMapCard({
   }
 
   const driftPoint = driftLat !== null && driftLng !== null ? ([driftLat, driftLng] as [number, number]) : null;
-  const center = toLatLng(path.coordinates[0]);
-  const latLngPath = path.coordinates.map(toLatLng);
+  const center = toLatLng((path ?? actualPath)!.coordinates[0]);
+  const latLngPlanned = hasPlanned ? path!.coordinates.map(toLatLng) : null;
+  const latLngActual = hasActual ? actualPath!.coordinates.map(toLatLng) : null;
 
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
@@ -73,9 +89,14 @@ export function DeviationMapCard({
             react-leaflet's default "Leaflet |" prefix in front of it isn't. */}
         <AttributionControl position="bottomright" prefix={false} />
 
-        <FitToScene path={path} driftPoint={driftPoint} />
-        <Polyline positions={latLngPath} pathOptions={{ color: '#1FBBB0', weight: 4, dashArray: '8 6' }} />
-        <RouteArrowhead points={latLngPath} color="#1FBBB0" />
+        <FitToScene plannedPath={hasPlanned ? path : null} actualPath={hasActual ? actualPath : null} driftPoint={driftPoint} />
+        {latLngPlanned && (
+          <>
+            <Polyline positions={latLngPlanned} pathOptions={{ color: '#1FBBB0', weight: 4, dashArray: '8 6' }} />
+            <RouteArrowhead points={latLngPlanned} color="#1FBBB0" />
+          </>
+        )}
+        {latLngActual && <Polyline positions={latLngActual} pathOptions={{ color: '#F5A623', weight: 4 }} />}
         {driftPoint && (
           <CircleMarker
             center={driftPoint}
@@ -86,7 +107,9 @@ export function DeviationMapCard({
       </MapContainer>
       {!driftPoint && (
         <p className="info" style={{ padding: '8px 12px', margin: 0 }}>
-          Planned route shown — no real GPS reading for this alert (manually triggered).
+          {hasActual
+            ? "Actual route walked shown (orange) — no live drift reading for this alert (manually triggered)."
+            : 'Planned route shown — no real GPS reading for this alert (manually triggered).'}
         </p>
       )}
     </div>

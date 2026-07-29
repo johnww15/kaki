@@ -14,7 +14,11 @@ type Alert = {
   detected_lat: number | null;
   detected_lng: number | null;
   tier2_notified_at: string | null;
-  walk_sessions: { elders: { id: string; name: string; phone: string | null } | null; routes: { path: GeoJsonLineString | null } | null } | null;
+  walk_sessions: {
+    elders: { id: string; name: string; phone: string | null } | null;
+    routes: { path: GeoJsonLineString | null } | null;
+    actual_path: GeoJsonLineString | null;
+  } | null;
 };
 
 function minutesAgo(iso: string) {
@@ -61,7 +65,7 @@ export function AlertsPage() {
     const { data, error } = await supabase
       .from('drift_events')
       .select(
-        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(elders(id, name, phone), routes(path))'
+        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(elders(id, name, phone), routes(path), actual_path)'
       )
       .eq('tier', 2)
       .is('resolved_at', null)
@@ -159,6 +163,7 @@ export function AlertsPage() {
 
               <DeviationMapCard
                 path={alert.walk_sessions?.routes?.path ?? null}
+                actualPath={alert.walk_sessions?.actual_path ?? null}
                 driftLat={alert.detected_lat}
                 driftLng={alert.detected_lng}
               />
