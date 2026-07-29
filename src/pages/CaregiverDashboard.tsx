@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { useAuth } from '../lib/AuthContext';
-import { useElders } from '../lib/ElderContext';
+import { useAuth } from '../contexts/AuthContext';
+import { useSeniors } from '../contexts/SeniorContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 
 export function CaregiverDashboard() {
   const { session } = useAuth();
-  const { elders, error: eldersError, refreshElders } = useElders();
-  const [newElderName, setNewElderName] = useState('');
-  const [newElderPhone, setNewElderPhone] = useState('');
+  const { seniors, error: seniorsError, refreshSeniors } = useSeniors();
+  const [newSeniorName, setNewSeniorName] = useState('');
+  const [newSeniorPhone, setNewSeniorPhone] = useState('');
   const [myPhone, setMyPhone] = useState<string | null>(null);
   const [editingMyPhone, setEditingMyPhone] = useState(false);
   const [editMyPhone, setEditMyPhone] = useState('');
@@ -40,45 +40,45 @@ export function CaregiverDashboard() {
     setBusy(false);
   }
 
-  async function handleAddElder(e: FormEvent) {
+  async function handleAddSenior(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setBusy(true);
 
-    // No caregiver has an elder_caregivers link to this elder yet at insert time,
+    // No caregiver has a senior_caregivers link to this senior yet at insert time,
     // so no SELECT policy grants visibility on it — asking Postgres to return the
     // inserted row (via .select()) fails that visibility check and gets reported
     // as an RLS violation on the INSERT itself. Generating the id client-side and
     // skipping .select() avoids needing the row echoed back.
-    const elderId = crypto.randomUUID();
-    const { error: elderError } = await supabase
-      .from('elders')
-      .insert({ id: elderId, name: newElderName, phone: newElderPhone || null });
-    if (elderError) {
-      setError(elderError.message);
+    const seniorId = crypto.randomUUID();
+    const { error: seniorError } = await supabase
+      .from('seniors')
+      .insert({ id: seniorId, name: newSeniorName, phone: newSeniorPhone || null });
+    if (seniorError) {
+      setError(seniorError.message);
       setBusy(false);
       return;
     }
 
     const { error: linkError } = await supabase
-      .from('elder_caregivers')
-      .insert({ elder_id: elderId, caregiver_id: session!.user.id });
+      .from('senior_caregivers')
+      .insert({ senior_id: seniorId, caregiver_id: session!.user.id });
     if (linkError) {
       setError(linkError.message);
       setBusy(false);
       return;
     }
 
-    setNewElderName('');
-    setNewElderPhone('');
-    await refreshElders();
+    setNewSeniorName('');
+    setNewSeniorPhone('');
+    await refreshSeniors();
     setBusy(false);
   }
 
   return (
-    <CaregiverLayout active="elders">
+    <CaregiverLayout active="seniors">
       <div className="page-header">
-        <h1>Elders</h1>
+        <h1>Seniors</h1>
         <p>Signed in as {session?.user.email}</p>
         {editingMyPhone ? (
           <div className="link-row" style={{ marginTop: 8, maxWidth: 320 }}>
@@ -113,30 +113,30 @@ export function CaregiverDashboard() {
         )}
       </div>
 
-      {(error || eldersError) && <p className="error">{error ?? eldersError}</p>}
+      {(error || seniorsError) && <p className="error">{error ?? seniorsError}</p>}
 
-      <form onSubmit={handleAddElder} className="card" style={{ marginTop: 16 }}>
-        <div className="elder-form-fields">
+      <form onSubmit={handleAddSenior} className="card" style={{ marginTop: 16 }}>
+        <div className="senior-form-fields">
           <label className="field">
-            <span>New elder's name</span>
-            <input type="text" value={newElderName} onChange={(e) => setNewElderName(e.target.value)} required />
+            <span>New senior's name</span>
+            <input type="text" value={newSeniorName} onChange={(e) => setNewSeniorName(e.target.value)} required />
           </label>
           <label className="field">
             <span>Phone (optional)</span>
-            <input type="tel" value={newElderPhone} onChange={(e) => setNewElderPhone(e.target.value)} placeholder="+65 9123 4567" />
+            <input type="tel" value={newSeniorPhone} onChange={(e) => setNewSeniorPhone(e.target.value)} placeholder="+65 9123 4567" />
           </label>
           <button type="submit" className="btn" disabled={busy}>
-            Add elder
+            Add senior
           </button>
         </div>
       </form>
 
-      <ul className="elder-grid">
-        {elders.map((elder) => (
-          <li key={elder.id}>
-            <Link to={`/dashboard/${elder.id}`} className="elder-card elder-card-link">
-              <p style={{ fontWeight: 600 }}>{elder.name}</p>
-              <span className="info">{elder.phone ?? 'No phone number on file'}</span>
+      <ul className="senior-grid">
+        {seniors.map((senior) => (
+          <li key={senior.id}>
+            <Link to={`/dashboard/${senior.id}`} className="senior-card senior-card-link">
+              <p style={{ fontWeight: 600 }}>{senior.name}</p>
+              <span className="info">{senior.phone ?? 'No phone number on file'}</span>
             </Link>
           </li>
         ))}

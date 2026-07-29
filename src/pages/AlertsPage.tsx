@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { CaregiverLayout } from '../components/CaregiverLayout';
-import { DeviationMapCard } from '../components/DeviationMapCard';
+import { DeviationMapCard } from '../components/route-map/DeviationMapCard';
 import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 
 const ESCALATION_POLL_MS = 8_000;
@@ -15,7 +15,7 @@ type Alert = {
   detected_lng: number | null;
   tier2_notified_at: string | null;
   walk_sessions: {
-    elders: { id: string; name: string; phone: string | null } | null;
+    seniors: { id: string; name: string; phone: string | null } | null;
     routes: { path: GeoJsonLineString | null } | null;
     actual_path: GeoJsonLineString | null;
   } | null;
@@ -34,10 +34,10 @@ export function AlertsPage() {
     loadAlerts();
 
     // Realtime alert push: a drift_event created/updated anywhere (e.g. the
-    // elder's own device escalating) should show up here without a manual
+    // senior's own device escalating) should show up here without a manual
     // refresh. Re-fetching on any change is simpler and safer than patching
     // the single changed row client-side — payloads don't include the joined
-    // elder/walk_session data this screen needs anyway.
+    // senior/walk_session data this screen needs anyway.
     const channel = supabase
       .channel('drift_events_alerts')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drift_events' }, () => {
@@ -50,10 +50,10 @@ export function AlertsPage() {
     };
   }, []);
 
-  // Fail-safe path: catches a stale tier-1 drift_event even if the elder's
+  // Fail-safe path: catches a stale tier-1 drift_event even if the senior's
   // own device is closed/backgrounded and never runs its matching poll in
-  // ElderView — the caregiver dashboard is the side that actually needs the
-  // tier-2 signal, so it shouldn't depend on the elder's tab being alive.
+  // SeniorView — the caregiver dashboard is the side that actually needs the
+  // tier-2 signal, so it shouldn't depend on the senior's tab being alive.
   // The realtime subscription above picks up the resulting tier flip
   // instantly; this loop doesn't need to touch `alerts` itself.
   useEffect(() => {
@@ -65,7 +65,7 @@ export function AlertsPage() {
     const { data, error } = await supabase
       .from('drift_events')
       .select(
-        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(elders(id, name, phone), routes(path), actual_path)'
+        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(seniors(id, name, phone), routes(path), actual_path)'
       )
       .eq('tier', 2)
       .is('resolved_at', null)
@@ -83,30 +83,30 @@ export function AlertsPage() {
   }
 
   // Demo-only: nothing writes a real tier-2 drift_event yet outside the
-  // ElderView "I need help" path, which needs an elder actually paired and
+  // SeniorView "I need help" path, which needs a senior actually paired and
   // walking. This lets the alert screen itself be exercised/reviewed without
   // that whole chain — remove once real escalation triggers are routine.
   async function handleSendTestAlert() {
     setBusy(true);
     setError(null);
 
-    const { data: elder, error: elderError } = await supabase.from('elders').select('id').limit(1).maybeSingle();
-    if (elderError || !elder) {
-      setError(elderError?.message ?? 'No elder to attach a test alert to — add one from the Elders tab first.');
+    const { data: senior, error: seniorError } = await supabase.from('seniors').select('id').limit(1).maybeSingle();
+    if (seniorError || !senior) {
+      setError(seniorError?.message ?? 'No senior to attach a test alert to — add one from the Seniors tab first.');
       setBusy(false);
       return;
     }
 
-    const { data: route, error: routeError } = await supabase.from('routes').select('id').eq('elder_id', elder.id).maybeSingle();
+    const { data: route, error: routeError } = await supabase.from('routes').select('id').eq('senior_id', senior.id).maybeSingle();
     if (routeError || !route) {
-      setError(routeError?.message ?? 'That elder has no route yet — add one from the Routes tab first.');
+      setError(routeError?.message ?? 'That senior has no route yet — add one from the Routes tab first.');
       setBusy(false);
       return;
     }
 
     const { data: session, error: sessionError } = await supabase
       .from('walk_sessions')
-      .insert({ elder_id: elder.id, route_id: route.id })
+      .insert({ senior_id: senior.id, route_id: route.id })
       .select('id')
       .single();
     if (sessionError || !session) {
@@ -146,7 +146,7 @@ export function AlertsPage() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20, marginTop: 16 }}>
         {(alerts ?? []).map((alert) => {
-          const elder = alert.walk_sessions?.elders;
+          const senior = alert.walk_sessions?.seniors;
           const minutesOff = alert.duration_off_route_seconds ? Math.round(alert.duration_off_route_seconds / 60) : null;
           return (
             <div key={alert.id} className="card" style={{ maxWidth: 640 }}>
@@ -154,10 +154,10 @@ export function AlertsPage() {
                 <span className="badge badge-warning">Needs check</span>
                 <span className="alert-timestamp">{minutesAgo(alert.tier2_notified_at ?? alert.detected_at)} MIN AGO</span>
               </div>
-              <p className="alert-name">{elder?.name ?? 'Unknown elder'}</p>
-              {elder?.phone && <p className="alert-phone">{elder.phone}</p>}
+              <p className="alert-name">{senior?.name ?? 'Unknown senior'}</p>
+              {senior?.phone && <p className="alert-phone">{senior.phone}</p>}
               <p className="alert-desc">
-                Off {elder?.name ? 'their' : 'the'} usual route{minutesOff ? ` for ${minutesOff} min` : ''}. No response to the
+                Off {senior?.name ? 'their' : 'the'} usual route{minutesOff ? ` for ${minutesOff} min` : ''}. No response to the
                 check-in.
               </p>
 
@@ -169,13 +169,13 @@ export function AlertsPage() {
               />
 
               <div className="alert-actions">
-                {elder?.phone ? (
-                  <a className="btn-alert-call" href={`tel:${elder.phone}`}>
-                    Call {elder.name}
+                {senior?.phone ? (
+                  <a className="btn-alert-call" href={`tel:${senior.phone}`}>
+                    Call {senior.name}
                   </a>
                 ) : (
-                  <span className="btn-alert-call" aria-disabled="true" title="No phone number on file for this elder">
-                    Call {elder?.name ?? 'elder'}
+                  <span className="btn-alert-call" aria-disabled="true" title="No phone number on file for this senior">
+                    Call {senior?.name ?? 'senior'}
                   </span>
                 )}
                 <button type="button" className="btn-alert-resolve" disabled={busy} onClick={() => handleResolve(alert.id)}>

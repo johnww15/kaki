@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase } from '../lib/supabase';
 
 type AuthContextValue = {
   session: Session | null;
@@ -46,8 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'SIGNED_IN' && newSession) {
         // Hold session (and thus every screen gated on it, e.g. ProtectedRoute)
         // until the caregivers row is confirmed to exist — a caregiver acting
-        // fast enough (e.g. adding an elder right after signup) could otherwise
-        // beat this and hit an elder_caregivers FK violation.
+        // fast enough (e.g. adding a senior right after signup) could otherwise
+        // beat this and hit a senior_caregivers FK violation.
         const pendingName = localStorage.getItem(PENDING_NAME_KEY);
         const pendingPhone = localStorage.getItem(PENDING_PHONE_KEY);
         ensureCaregiverRow(newSession.user.id, pendingName, pendingPhone).then(({ error }) => {

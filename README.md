@@ -1,10 +1,10 @@
 # Kaki
 
-Routing & check-in diary for elderly walkers. The app follows the route an elder already knows (landmark-based cues, not shortest-path GPS); a caregiver dashboard records routes and receives a quiet alert if the elder drifts off course and doesn't respond. Pilot context: Nee Soon, Singapore.
+Routing & check-in diary for senior walkers. The app follows the route a senior already knows (landmark-based cues, not shortest-path GPS); a caregiver dashboard records routes and receives a quiet alert if the senior drifts off course and doesn't respond. Pilot context: Nee Soon, Singapore.
 
 ## Stack
 
-- React (Vite), single app, two routes: elder view + caregiver dashboard. Installable as a PWA.
+- React (Vite), single app, two routes: senior view + caregiver dashboard. Installable as a PWA.
 - Supabase — Postgres, auth, realtime. Schema + RLS: `supabase/schema.sql`.
 - Hosting: Vercel.
 

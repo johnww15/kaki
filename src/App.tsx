@@ -3,28 +3,28 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { AlertsPage } from './pages/AlertsPage';
 import { CaregiverDashboard } from './pages/CaregiverDashboard';
 import { CaregiverLogin } from './pages/CaregiverLogin';
-import { ElderDashboardPage } from './pages/ElderDashboardPage';
-import { ElderDiary } from './pages/ElderDiary';
-import { ElderDiaryTab } from './pages/ElderDiaryTab';
-import { ElderOverviewTab } from './pages/ElderOverviewTab';
-import { ElderPair } from './pages/ElderPair';
-import { ElderRoutesTab } from './pages/ElderRoutesTab';
-import { ElderView } from './pages/ElderView';
+import { SeniorDashboardPage } from './pages/SeniorDashboardPage';
+import { SeniorDiary } from './pages/SeniorDiary';
+import { SeniorDiaryTab } from './tabs/SeniorDiaryTab';
+import { SeniorOverviewTab } from './tabs/SeniorOverviewTab';
+import { SeniorPair } from './pages/SeniorPair';
+import { SeniorRoutesTab } from './tabs/SeniorRoutesTab';
+import { SeniorView } from './pages/SeniorView';
 
 function App() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="/login" element={<CaregiverLogin />} />
-      <Route path="/elder" element={<ElderView />} />
-      <Route path="/elder/diary" element={<ElderDiary />} />
-      <Route path="/elder/pair/:token" element={<ElderPair />} />
+      <Route path="/senior" element={<SeniorView />} />
+      <Route path="/senior/diary" element={<SeniorDiary />} />
+      <Route path="/senior/pair/:token" element={<SeniorPair />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<CaregiverDashboard />} />
-        <Route path="/dashboard/:elderId" element={<ElderDashboardPage />}>
-          <Route index element={<ElderOverviewTab />} />
-          <Route path="routes" element={<ElderRoutesTab />} />
-          <Route path="diary" element={<ElderDiaryTab />} />
+        <Route path="/dashboard/:seniorId" element={<SeniorDashboardPage />}>
+          <Route index element={<SeniorOverviewTab />} />
+          <Route path="routes" element={<SeniorRoutesTab />} />
+          <Route path="diary" element={<SeniorDiaryTab />} />
         </Route>
         <Route path="/alerts" element={<AlertsPage />} />
         <Route path="/routes" element={<Navigate to="/dashboard" replace />} />

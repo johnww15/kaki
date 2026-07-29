@@ -1,14 +1,14 @@
 -- Kaki schema. Run once in Supabase SQL editor (Dashboard > SQL Editor > New query).
--- Demo-grade RLS: elder-facing tables are readable/writable by the anon key,
--- scoped only by knowing an elder_id (obtained via the pairing link — obscurity,
+-- Demo-grade RLS: senior-facing tables are readable/writable by the anon key,
+-- scoped only by knowing a senior_id (obtained via the pairing link — obscurity,
 -- not real auth). Caregiver-facing tables require a logged-in caregiver linked
--- via elder_caregivers. Tighten before any real pilot use.
+-- via senior_caregivers. Tighten before any real pilot use.
 
 create extension if not exists "pgcrypto";
 
 -- Caregivers: one row per Supabase auth user (caregiver login).
 -- phone is nullable, collected at signup (editable later) — surfaced to the
--- elder's device at pairing time as a direct-call fallback if a network
+-- senior's device at pairing time as a direct-call fallback if a network
 -- write ever fails (see SHINE-tracker/GPS.md). Added 2026-07-26; existing
 -- live DBs need the migration below.
 create table caregivers (
@@ -18,49 +18,49 @@ create table caregivers (
   created_at timestamptz not null default now()
 );
 
--- Elders: no login. Identified only by id, paired to a device via pairing_tokens.
--- phone is nullable and caregiver-entered — used for the screen 4 "Call {elder}"
+-- Seniors: no login. Identified only by id, paired to a device via pairing_tokens.
+-- phone is nullable and caregiver-entered — used for the screen 4 "Call {senior}"
 -- tel: link. Added 2026-07-25; existing live DBs need the migration below.
-create table elders (
+create table seniors (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   phone text,
   created_at timestamptz not null default now()
 );
 
--- Many-to-many: which caregivers watch which elders.
-create table elder_caregivers (
-  elder_id uuid not null references elders(id) on delete cascade,
+-- Many-to-many: which caregivers watch which seniors.
+create table senior_caregivers (
+  senior_id uuid not null references seniors(id) on delete cascade,
   caregiver_id uuid not null references caregivers(id) on delete cascade,
   created_at timestamptz not null default now(),
-  primary key (elder_id, caregiver_id)
+  primary key (senior_id, caregiver_id)
 );
 
--- One-time link/code a caregiver generates to pair an elder's device.
--- Elder app redeems the token once, stores elder_id in localStorage, token is spent.
+-- One-time link/code a caregiver generates to pair a senior's device.
+-- Senior app redeems the token once, stores senior_id in localStorage, token is spent.
 create table pairing_tokens (
   token uuid primary key default gen_random_uuid(),
-  elder_id uuid not null references elders(id) on delete cascade,
+  senior_id uuid not null references seniors(id) on delete cascade,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default (now() + interval '7 days'),
   redeemed_at timestamptz
 );
 
--- Named GPS point, elder-scoped (no cross-elder dedup — the same physical
--- spot can be "home" for elder A and "elder A's home" for elder B, as two
--- separate rows). Named by whoever recorded a walk (caregiver or elder),
+-- Named GPS point, senior-scoped (no cross-senior dedup — the same physical
+-- spot can be "home" for senior A and "senior A's home" for senior B, as two
+-- separate rows). Named by whoever recorded a walk (caregiver or senior),
 -- right after they stop recording, labeling that recording's own start/end
 -- coordinate — see SHINE-tracker/GPS.md.
 create table landmarks (
   id uuid primary key default gen_random_uuid(),
-  elder_id uuid not null references elders(id) on delete cascade,
+  senior_id uuid not null references seniors(id) on delete cascade,
   lat double precision not null,
   lng double precision not null,
   name text not null,
   created_at timestamptz not null default now()
 );
 
--- A named walking route belonging to an elder (e.g. "Market walk"). `path` is
+-- A named walking route belonging to a senior (e.g. "Market walk"). `path` is
 -- a GeoJSON LineString copied over from a promoted route_recordings row —
 -- nullable, since a route created via the plain text-only note flow (no GPS
 -- recording involved) never gets one. A null path means "no real drift
@@ -69,7 +69,7 @@ create table landmarks (
 -- promoted recording the same way `path` is.
 create table routes (
   id uuid primary key default gen_random_uuid(),
-  elder_id uuid not null references elders(id) on delete cascade,
+  senior_id uuid not null references seniors(id) on delete cascade,
   name text not null,
   path jsonb,
   start_landmark_id uuid references landmarks(id) on delete set null,
@@ -91,7 +91,7 @@ create table route_notes (
 );
 
 -- A pending GPS recording, not yet a usable route — see SHINE-tracker/GPS.md.
--- Created by whoever (caregiver or elder device) starts a "record my walk"
+-- Created by whoever (caregiver or senior device) starts a "record my walk"
 -- session; path is a GeoJSON LineString ({type, coordinates: [[lng,lat],...]},
 -- note the GeoJSON lng/lat order — opposite of applies_near_lat/lng above).
 -- `start_landmark_id`/`destination_landmark_id` are set right after Stop,
@@ -102,15 +102,15 @@ create table route_notes (
 -- deleted, or left for the caregiver to delete manually later.
 create table route_recordings (
   id uuid primary key default gen_random_uuid(),
-  elder_id uuid not null references elders(id) on delete cascade,
+  senior_id uuid not null references seniors(id) on delete cascade,
   path jsonb not null default '{"type": "LineString", "coordinates": []}'::jsonb,
   start_landmark_id uuid references landmarks(id) on delete set null,
   destination_landmark_id uuid references landmarks(id) on delete set null,
   created_at timestamptz not null default now()
 );
 
--- One walk = one traversal of a route by the elder. `actual_path` is the
--- elder's real GPS trace during the walk (GeoJSON LineString, same
+-- One walk = one traversal of a route by the senior. `actual_path` is the
+-- senior's real GPS trace during the walk (GeoJSON LineString, same
 -- [lng,lat] shape as routes.path, no per-point timestamps — a simple
 -- progressive-draw replay, not a time-accurate scrubber). Captured off the
 -- same watchPosition tick useDriftDetector already runs, flushed
@@ -120,7 +120,7 @@ create table route_recordings (
 -- alert map. No extra RLS gate: same visibility as the rest of the row.
 create table walk_sessions (
   id uuid primary key default gen_random_uuid(),
-  elder_id uuid not null references elders(id) on delete cascade,
+  senior_id uuid not null references seniors(id) on delete cascade,
   route_id uuid not null references routes(id) on delete cascade,
   started_at timestamptz not null default now(),
   ended_at timestamptz,
@@ -148,8 +148,8 @@ create table drift_events (
 );
 
 alter table caregivers enable row level security;
-alter table elders enable row level security;
-alter table elder_caregivers enable row level security;
+alter table seniors enable row level security;
+alter table senior_caregivers enable row level security;
 alter table pairing_tokens enable row level security;
 alter table landmarks enable row level security;
 alter table routes enable row level security;
@@ -161,47 +161,47 @@ alter table drift_events enable row level security;
 -- Caregivers: can read/update their own row.
 create policy "caregiver self" on caregivers
   for all using (id = auth.uid());
--- anon (elder device) needs to read a linked caregiver's name/phone for the
--- direct-call fallback — same open-by-obscurity model as "anon reads elder"
--- above (elder_id/caregiver linkage is the secret, not a real auth check).
+-- anon (senior device) needs to read a linked caregiver's name/phone for the
+-- direct-call fallback — same open-by-obscurity model as "anon reads senior"
+-- above (senior_id/caregiver linkage is the secret, not a real auth check).
 create policy "anon reads caregivers" on caregivers
   for select to anon using (true);
 
--- elder_caregivers: a caregiver sees/manages only their own links.
-create policy "caregiver sees own links" on elder_caregivers
+-- senior_caregivers: a caregiver sees/manages only their own links.
+create policy "caregiver sees own links" on senior_caregivers
   for all using (caregiver_id = auth.uid());
--- anon (elder device) needs this to discover which caregiver(s) are linked
+-- anon (senior device) needs this to discover which caregiver(s) are linked
 -- to itself, to then read their name/phone for the direct-call fallback.
-create policy "anon reads elder_caregivers" on elder_caregivers
+create policy "anon reads senior_caregivers" on senior_caregivers
   for select to anon using (true);
 
--- Elders: readable by a linked caregiver; anon can read (elder app needs its own name/id).
-create policy "linked caregiver reads elder" on elders
+-- Seniors: readable by a linked caregiver; anon can read (senior app needs its own name/id).
+create policy "linked caregiver reads senior" on seniors
   for select using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = seniors.id and sc.caregiver_id = auth.uid())
   );
-create policy "anon reads elder" on elders
+create policy "anon reads senior" on seniors
   for select to anon using (true);
-create policy "linked caregiver inserts elder" on elders
+create policy "linked caregiver inserts senior" on seniors
   for insert to authenticated with check (true);
-create policy "linked caregiver updates elder" on elders
+create policy "linked caregiver updates senior" on seniors
   for update using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = seniors.id and sc.caregiver_id = auth.uid())
   );
--- No UI wires this up yet (no "Delete elder" button exists) — this only
--- closes the RLS gap. Deleting an elder cascades to ALL of their data:
--- elder_caregivers, pairing_tokens, routes (+ route_notes), walk_sessions
--- (+ drift_events), route_recordings, landmarks. Any future "Delete elder"
+-- No UI wires this up yet (no "Delete senior" button exists) — this only
+-- closes the RLS gap. Deleting a senior cascades to ALL of their data:
+-- senior_caregivers, pairing_tokens, routes (+ route_notes), walk_sessions
+-- (+ drift_events), route_recordings, landmarks. Any future "Delete senior"
 -- button should have a real confirmation step given that blast radius.
-create policy "linked caregiver deletes elder" on elders
+create policy "linked caregiver deletes senior" on seniors
   for delete using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = elders.id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = seniors.id and sc.caregiver_id = auth.uid())
   );
 
--- pairing_tokens: caregiver creates/reads tokens for their own elders; anon can redeem (select+update) by token.
+-- pairing_tokens: caregiver creates/reads tokens for their own seniors; anon can redeem (select+update) by token.
 create policy "caregiver manages own pairing tokens" on pairing_tokens
   for all using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = pairing_tokens.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = pairing_tokens.senior_id and sc.caregiver_id = auth.uid())
   );
 create policy "anon redeems pairing token" on pairing_tokens
   for select to anon using (true);
@@ -209,19 +209,19 @@ create policy "anon marks token redeemed" on pairing_tokens
   for update to anon using (true);
 
 -- landmarks: same anon/caregiver split as route_recordings/walk_sessions —
--- anon (elder device, no login) can't be scoped tighter than "any anon
--- request," caregiver access scoped via elder_caregivers as usual.
+-- anon (senior device, no login) can't be scoped tighter than "any anon
+-- request," caregiver access scoped via senior_caregivers as usual.
 create policy "anon manages landmarks" on landmarks
   for all to anon using (true) with check (true);
 create policy "caregiver manages landmarks" on landmarks
   for all using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = landmarks.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = landmarks.senior_id and sc.caregiver_id = auth.uid())
   );
 
--- Routes / route_notes: caregiver manages their elders' routes; anon (elder app) reads only.
+-- Routes / route_notes: caregiver manages their seniors' routes; anon (senior app) reads only.
 create policy "caregiver manages routes" on routes
   for all using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = routes.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = routes.senior_id and sc.caregiver_id = auth.uid())
   );
 create policy "anon reads routes" on routes
   for select to anon using (true);
@@ -230,37 +230,37 @@ create policy "caregiver manages route_notes" on route_notes
   for all using (
     exists (
       select 1 from routes r
-      join elder_caregivers ec on ec.elder_id = r.elder_id
-      where r.id = route_notes.route_id and ec.caregiver_id = auth.uid()
+      join senior_caregivers sc on sc.senior_id = r.senior_id
+      where r.id = route_notes.route_id and sc.caregiver_id = auth.uid()
     )
   );
 create policy "anon reads route_notes" on route_notes
   for select to anon using (true);
 
 -- route_recordings: same anon/caregiver split as walk_sessions/drift_events
--- below — anon (elder device) has no login so can't be scoped tighter than
--- "any anon request," caregiver access is scoped via elder_caregivers same
+-- below — anon (senior device) has no login so can't be scoped tighter than
+-- "any anon request," caregiver access is scoped via senior_caregivers same
 -- as everywhere else.
 create policy "anon manages route_recordings" on route_recordings
   for all to anon using (true) with check (true);
 create policy "caregiver manages route_recordings" on route_recordings
   for all using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = route_recordings.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = route_recordings.senior_id and sc.caregiver_id = auth.uid())
   );
 
--- walk_sessions / drift_events: anon (elder app) can insert/update its own walk;
+-- walk_sessions / drift_events: anon (senior app) can insert/update its own walk;
 -- linked caregiver can read/resolve, and can also create one for their own
--- elder (screen 4's "Send test alert" demo trigger; also generally useful
+-- senior (screen 4's "Send test alert" demo trigger; also generally useful
 -- for a caregiver manually logging a concern later). Added 2026-07-25.
 create policy "anon manages walk_sessions" on walk_sessions
   for all to anon using (true) with check (true);
 create policy "caregiver reads walk_sessions" on walk_sessions
   for select using (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = walk_sessions.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = walk_sessions.senior_id and sc.caregiver_id = auth.uid())
   );
 create policy "caregiver creates walk_sessions" on walk_sessions
   for insert to authenticated with check (
-    exists (select 1 from elder_caregivers ec where ec.elder_id = walk_sessions.elder_id and ec.caregiver_id = auth.uid())
+    exists (select 1 from senior_caregivers sc where sc.senior_id = walk_sessions.senior_id and sc.caregiver_id = auth.uid())
   );
 
 create policy "anon manages drift_events" on drift_events
@@ -269,23 +269,23 @@ create policy "caregiver reads/resolves drift_events" on drift_events
   for select using (
     exists (
       select 1 from walk_sessions ws
-      join elder_caregivers ec on ec.elder_id = ws.elder_id
-      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+      join senior_caregivers sc on sc.senior_id = ws.senior_id
+      where ws.id = drift_events.walk_session_id and sc.caregiver_id = auth.uid()
     )
   );
 create policy "caregiver creates drift_events" on drift_events
   for insert to authenticated with check (
     exists (
       select 1 from walk_sessions ws
-      join elder_caregivers ec on ec.elder_id = ws.elder_id
-      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+      join senior_caregivers sc on sc.senior_id = ws.senior_id
+      where ws.id = drift_events.walk_session_id and sc.caregiver_id = auth.uid()
     )
   );
 create policy "caregiver updates drift_events" on drift_events
   for update using (
     exists (
       select 1 from walk_sessions ws
-      join elder_caregivers ec on ec.elder_id = ws.elder_id
-      where ws.id = drift_events.walk_session_id and ec.caregiver_id = auth.uid()
+      join senior_caregivers sc on sc.senior_id = ws.senior_id
+      where ws.id = drift_events.walk_session_id and sc.caregiver_id = auth.uid()
     )
   );

@@ -1,6 +1,6 @@
 // Help-request fail-safe (SHINE-tracker/DECISIONS.md, locked 2026-07-25):
 // visual-only pulse, no countdown, tap opens a small action-sheet. The
-// elder's normal walking screen stays visible underneath the whole time.
+// senior's normal walking screen stays visible underneath the whole time.
 export function HelpFailsafeIndicator({
   open,
   onOpen,
@@ -23,10 +23,10 @@ export function HelpFailsafeIndicator({
         <div className="action-sheet-backdrop" onClick={onClose}>
           <div className="action-sheet" onClick={(e) => e.stopPropagation()}>
             <p className="checkin-subline">Still want to send your help request?</p>
-            <button type="button" className="btn-elder-danger" onClick={onSendNow}>
+            <button type="button" className="btn-senior-danger" onClick={onSendNow}>
               Send now
             </button>
-            <button type="button" className="btn-elder-primary" onClick={onCancel}>
+            <button type="button" className="btn-senior-primary" onClick={onCancel}>
               Cancel — I'm okay
             </button>
           </div>

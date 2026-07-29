@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../lib/AuthContext';
+import { useAuth } from '../contexts/AuthContext';
 
-type NavKey = 'elders' | 'alerts';
+type NavKey = 'seniors' | 'alerts';
 
 const NAV_ITEMS: { key: NavKey; label: string; to: string }[] = [
-  { key: 'elders', label: 'Elders', to: '/dashboard' },
+  { key: 'seniors', label: 'Seniors', to: '/dashboard' },
   { key: 'alerts', label: 'Alerts', to: '/alerts' },
 ];
 

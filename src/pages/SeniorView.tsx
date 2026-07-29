@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
-import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
-import { useRouteRecorder, type LngLat } from '../lib/useRouteRecorder';
+import { getPairedSeniorId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/senior';
+import { useRouteRecorder, type LngLat } from '../hooks/useRouteRecorder';
 import { createLandmark, attachLandmarksToRecording } from '../lib/landmarks';
-import { useDriftDetector, type RoutePath } from '../lib/useDriftDetector';
+import { useDriftDetector, type RoutePath } from '../hooks/useDriftDetector';
 import { escalateStaleDriftEvents } from '../lib/driftEscalation';
-import { useOnlineStatus } from '../lib/useOnlineStatus';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { type CaregiverContact, getCachedCaregiverContacts, fetchAndCacheCaregiverContacts } from '../lib/caregiverContact';
 import { getPendingResponse, setPendingResponse, clearPendingResponse } from '../lib/pendingResponse';
-import { CheckInScreen } from '../components/CheckInScreen';
-import { HelpFailsafeIndicator } from '../components/HelpFailsafeIndicator';
+import { CheckInScreen } from '../components/walk/CheckInScreen';
+import { HelpFailsafeIndicator } from '../components/walk/HelpFailsafeIndicator';
 
 const ESCALATION_POLL_MS = 8_000;
 
@@ -25,8 +25,8 @@ function arrowFor(instruction: string) {
   return '↑';
 }
 
-export function ElderView() {
-  const elderId = getPairedElderId();
+export function SeniorView() {
+  const seniorId = getPairedSeniorId();
   const [name, setName] = useState<string | null>(null);
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [routeId, setRouteId] = useState<string | null>(null);
@@ -45,11 +45,11 @@ export function ElderView() {
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const resumeChecked = useRef(false);
 
-  const recorder = useRouteRecorder(elderId);
+  const recorder = useRouteRecorder(seniorId);
   const [recordingMode, setRecordingMode] = useState(false);
   const [justFinishedCount, setJustFinishedCount] = useState<number | null>(null);
   // Held between Stop and naming the recording's start/destination point —
-  // same flow as ElderRoutesTab's caregiver side, see SHINE-tracker/GPS.md.
+  // same flow as SeniorRoutesTab's caregiver side, see SHINE-tracker/GPS.md.
   const [awaitingLandmarks, setAwaitingLandmarks] = useState<{
     recordingId: string;
     startPoint: LngLat | null;
@@ -65,7 +65,7 @@ export function ElderView() {
   const [caregiverContacts, setCaregiverContacts] = useState<CaregiverContact[]>([]);
 
   // An unfinished recording should surface regardless of which screen the
-  // elder would otherwise land on, same as the walk-session resume logic —
+  // senior would otherwise land on, same as the walk-session resume logic —
   // they shouldn't have to remember to tap back into "record a walk".
   useEffect(() => {
     if (recorder.status === 'pending-resume') setRecordingMode(true);
@@ -82,14 +82,14 @@ export function ElderView() {
 
   async function handleSaveLandmarkNames(e: FormEvent) {
     e.preventDefault();
-    if (!awaitingLandmarks || !elderId) return;
+    if (!awaitingLandmarks || !seniorId) return;
     const { recordingId, startPoint, endPoint, pointCount } = awaitingLandmarks;
     if (!startPoint || !endPoint) return;
     setLandmarkError(null);
     setSavingLandmarks(true);
     try {
-      const startId = await createLandmark(elderId, startPoint[1], startPoint[0], startLandmarkName);
-      const destId = await createLandmark(elderId, endPoint[1], endPoint[0], destinationLandmarkName);
+      const startId = await createLandmark(seniorId, startPoint[1], startPoint[0], startLandmarkName);
+      const destId = await createLandmark(seniorId, endPoint[1], endPoint[0], destinationLandmarkName);
       await attachLandmarksToRecording(recordingId, startId, destId);
       setAwaitingLandmarks(null);
       setJustFinishedCount(pointCount);
@@ -101,23 +101,23 @@ export function ElderView() {
   }
 
   useEffect(() => {
-    if (!elderId) return;
+    if (!seniorId) return;
 
     supabase
-      .from('elders')
+      .from('seniors')
       .select('name')
-      .eq('id', elderId)
+      .eq('id', seniorId)
       .single()
       .then(({ data }) => setName(data?.name ?? null));
 
-    // An elder can have several saved routes (README's Route[]) — fetch the
+    // A senior can have several saved routes (README's Route[]) — fetch the
     // full list so the picker screen below can offer all of them, not just
     // whichever one happened to be created first.
     function loadRoutes() {
       supabase
         .from('routes')
         .select('id, name')
-        .eq('elder_id', elderId as string)
+        .eq('senior_id', seniorId as string)
         .order('created_at')
         .then(({ data }) => setRoutes(data ?? []));
     }
@@ -125,24 +125,24 @@ export function ElderView() {
 
     // Without this, a route the caregiver promotes/adds while this tab is
     // already open never shows up on the "Pick a walk" screen until a full
-    // reload — same gap RoutesPage/ElderRoutesTab already closed for
+    // reload — same gap RoutesPage/SeniorRoutesTab already closed for
     // route_recordings. Needs `routes` added to the supabase_realtime
     // publication as its own manual step (RLS alone doesn't enable it).
     const routesChannel = supabase
-      .channel(`elder_routes_${elderId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'routes', filter: `elder_id=eq.${elderId}` }, loadRoutes)
+      .channel(`senior_routes_${seniorId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'routes', filter: `senior_id=eq.${seniorId}` }, loadRoutes)
       .subscribe();
 
     // Cached immediately so the direct-call fallback still works even if
     // this load happens fully offline; refetched fresh whenever there's a
     // network to keep it current (e.g. caregiver adds a phone later).
     setCaregiverContacts(getCachedCaregiverContacts());
-    fetchAndCacheCaregiverContacts(elderId).then(setCaregiverContacts);
+    fetchAndCacheCaregiverContacts(seniorId).then(setCaregiverContacts);
 
     return () => {
       supabase.removeChannel(routesChannel);
     };
-  }, [elderId]);
+  }, [seniorId]);
 
   // Retries a check-in response that failed to send earlier (network was
   // down) — checked once on load (covers "came back online while the tab
@@ -169,11 +169,11 @@ export function ElderView() {
   }
 
   useEffect(() => {
-    if (!elderId) return;
+    if (!seniorId) return;
     retryPendingResponse();
     window.addEventListener('online', retryPendingResponse);
     return () => window.removeEventListener('online', retryPendingResponse);
-  }, [elderId]);
+  }, [seniorId]);
 
   async function loadRouteNotes(id: string) {
     const [{ data: route }, { data: routeNotes }] = await Promise.all([
@@ -190,11 +190,11 @@ export function ElderView() {
   }
 
   // Resume an in-progress walk after a refresh/reload — a walk_session is
-  // only ever created by handleStartWalk below (the elder's deliberate "Start
+  // only ever created by handleStartWalk below (the senior's deliberate "Start
   // walk" tap), not on every page visit, so on load we just check
   // localStorage for one already in flight (and which route it was on).
   useEffect(() => {
-    if (!elderId || resumeChecked.current) return;
+    if (!seniorId || resumeChecked.current) return;
     resumeChecked.current = true;
     const saved = getWalkSession();
     if (saved) {
@@ -205,7 +205,7 @@ export function ElderView() {
       loadRouteNotes(saved.routeId);
       resumePendingDrift(saved.walkSessionId);
     }
-  }, [elderId]);
+  }, [seniorId]);
 
   // GPS.md "Resume after reload": trust the DB, not in-memory state, for
   // whatever check-in/fail-safe was mid-flight when the page reloaded.
@@ -293,11 +293,11 @@ export function ElderView() {
     };
   }, [driftEventId, helpPendingId]);
 
-  // Mark the walk complete once the elder reaches the end — fires once,
+  // Mark the walk complete once the senior reaches the end — fires once,
   // guarded by walkSessionId/notes not changing again after arrival.
   useEffect(() => {
     if (!walkSessionId || !notes || notes.length === 0 || stepIndex < notes.length) return;
-    // A normal supabase-js call here is a plain fetch — if the elder
+    // A normal supabase-js call here is a plain fetch — if the senior
     // reloads/closes the page right after arriving, the browser can abort
     // that in-flight request before it lands, permanently stranding the
     // walk as "In progress" in the diary even though it really finished
@@ -323,16 +323,16 @@ export function ElderView() {
     clearWalkSession();
   }, [stepIndex, notes, walkSessionId]);
 
-  // The elder's deliberate "start walking now" moment — the only place a
+  // The senior's deliberate "start walking now" moment — the only place a
   // walk_sessions row gets created, replacing the old auto-create-on-load
   // effect that flooded the diary with one orphaned row per page refresh.
-  // Takes the route the elder just picked (an elder can have several saved
+  // Takes the route the senior just picked (a senior can have several saved
   // routes to choose from, not just one).
   async function handleStartWalk(route: Route) {
-    if (!elderId) return;
+    if (!seniorId) return;
     const { data, error } = await supabase
       .from('walk_sessions')
-      .insert({ elder_id: elderId, route_id: route.id })
+      .insert({ senior_id: seniorId, route_id: route.id })
       .select('id')
       .single();
     if (error || !data) return;
@@ -346,7 +346,7 @@ export function ElderView() {
 
   // The completion effect above already clears the localStorage resume
   // pointer once a walk finishes, but never resets in-memory state — without
-  // this, the elder was stuck on "You've arrived!" until a full page reload
+  // this, the senior was stuck on "You've arrived!" until a full page reload
   // (only the reload path re-checks localStorage and falls through to the
   // route picker). Bug: no in-session way back to picking another walk.
   function handleResetWalk() {
@@ -363,7 +363,7 @@ export function ElderView() {
   // Writes a real drift_event (tier 1) against the walk's own session — a
   // genuine, if manually-triggered, slice of the DriftEvent lifecycle.
   async function handleSimulateDrift() {
-    if (!elderId || !routeId) return;
+    if (!seniorId || !routeId) return;
 
     // Normally the walk has already been started (handleStartWalk), so a
     // session id already exists — this fallback only covers the demo case
@@ -372,7 +372,7 @@ export function ElderView() {
     if (!sessionId) {
       const { data, error } = await supabase
         .from('walk_sessions')
-        .insert({ elder_id: elderId, route_id: routeId })
+        .insert({ senior_id: seniorId, route_id: routeId })
         .select('id')
         .single();
       const activeRouteId = routeId;
@@ -395,7 +395,7 @@ export function ElderView() {
   }
 
   // Both responses dismiss the check-in regardless of whether the write
-  // below actually succeeds — an elder who just tapped a response shouldn't
+  // below actually succeeds — a senior who just tapped a response shouldn't
   // be stuck staring at a spinner/error. What used to happen on failure was
   // *nothing*: the write silently vanished with no record anywhere. Now a
   // failed write is queued (see lib/pendingResponse.ts) and retried once
@@ -415,7 +415,7 @@ export function ElderView() {
 
   // Help-request fail-safe (DECISIONS.md, locked 2026-07-25): tapping "I
   // need help" does NOT fire tier 2 immediately. It opens a 60s window —
-  // elder returns to the normal walking screen with a pulsing indicator, no
+  // senior returns to the normal walking screen with a pulsing indicator, no
   // countdown — during which they can cancel or send now. No action within
   // 60s auto-escalates (handled by the escalation poll effect below).
   async function handleNeedHelp() {
@@ -455,9 +455,9 @@ export function ElderView() {
     setActionSheetOpen(false);
   }
 
-  if (!elderId) {
+  if (!seniorId) {
     return (
-      <section id="elder" className="page elder-scale">
+      <section id="senior" className="page senior-scale">
         <h1>Kaki</h1>
         <p>This device isn't paired yet — ask your caregiver for a pairing link.</p>
       </section>
@@ -467,7 +467,7 @@ export function ElderView() {
   if (recordingMode) {
     if (awaitingLandmarks) {
       return (
-        <section id="elder" className="phone-screen elder-scale">
+        <section id="senior" className="phone-screen senior-scale">
           <div />
           <form onSubmit={handleSaveLandmarkNames} className="walk-middle" style={{ width: '100%', gap: 16 }}>
             <p className="walk-instruction">Name this walk</p>
@@ -492,7 +492,7 @@ export function ElderView() {
               />
             </label>
             {landmarkError && <p className="error">{landmarkError}</p>}
-            <button type="submit" className="btn-elder-primary" disabled={savingLandmarks}>
+            <button type="submit" className="btn-senior-primary" disabled={savingLandmarks}>
               Save
             </button>
           </form>
@@ -502,7 +502,7 @@ export function ElderView() {
 
     if (justFinishedCount !== null) {
       return (
-        <section id="elder" className="phone-screen elder-scale">
+        <section id="senior" className="phone-screen senior-scale">
           <div />
           <div className="walk-middle">
             <p className="walk-instruction">Recording saved</p>
@@ -510,7 +510,7 @@ export function ElderView() {
           </div>
           <button
             type="button"
-            className="btn-elder-primary"
+            className="btn-senior-primary"
             onClick={() => {
               setJustFinishedCount(null);
               setRecordingMode(false);
@@ -524,14 +524,14 @@ export function ElderView() {
 
     if (recorder.status === 'pending-resume') {
       return (
-        <section id="elder" className="phone-screen elder-scale">
+        <section id="senior" className="phone-screen senior-scale">
           <div />
           <div className="walk-middle">
             <p className="walk-instruction">Unfinished recording</p>
             <p className="walk-landmark">{recorder.pointCount} points captured so far. Resume it, or discard it?</p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-            <button type="button" className="btn-elder-primary" onClick={recorder.resume}>
+            <button type="button" className="btn-senior-primary" onClick={recorder.resume}>
               Resume
             </button>
             <button
@@ -550,7 +550,7 @@ export function ElderView() {
     }
 
     return (
-      <section id="elder" className="phone-screen elder-scale">
+      <section id="senior" className="phone-screen senior-scale">
         <div />
         <div className="walk-middle">
           <p className="walk-instruction">{recorder.status === 'recording' ? 'Recording…' : 'Record a new walk'}</p>
@@ -560,12 +560,12 @@ export function ElderView() {
           {recorder.error && <p className="error">{recorder.error}</p>}
         </div>
         {recorder.status === 'recording' ? (
-          <button type="button" className="btn-elder-danger" onClick={handleStopRecording}>
+          <button type="button" className="btn-senior-danger" onClick={handleStopRecording}>
             Stop recording
           </button>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-            <button type="button" className="btn-elder-primary" onClick={recorder.start}>
+            <button type="button" className="btn-senior-primary" onClick={recorder.start}>
               Start recording
             </button>
             <button type="button" className="btn-quiet" onClick={() => setRecordingMode(false)}>
@@ -579,7 +579,7 @@ export function ElderView() {
 
   if (routes === null) {
     return (
-      <section id="elder" className="page elder-scale">
+      <section id="senior" className="page senior-scale">
         <h1>Kaki</h1>
         <p>Loading…</p>
       </section>
@@ -588,7 +588,7 @@ export function ElderView() {
 
   if (routes.length === 0) {
     return (
-      <section id="elder" className="page elder-scale stack">
+      <section id="senior" className="page senior-scale stack">
         <h1>Kaki</h1>
         <p>Hi{name ? `, ${name}` : ''}. No route set up yet — ask your caregiver to add one.</p>
         <button type="button" className="btn-quiet" onClick={() => setRecordingMode(true)}>
@@ -598,12 +598,12 @@ export function ElderView() {
     );
   }
 
-  // Elder picks which of their saved routes to walk today — an elder can
+  // Senior picks which of their saved routes to walk today — a senior can
   // have several, not just one. No memory/recommendation of past picks yet;
   // that's future work once there's enough walk history to suggest from.
   if (!walkStarted) {
     return (
-      <section id="elder" className="phone-screen elder-scale">
+      <section id="senior" className="phone-screen senior-scale">
         <div />
         <div className="walk-middle" style={{ width: '100%' }}>
           <p className="walk-instruction">Pick a walk</p>
@@ -611,7 +611,7 @@ export function ElderView() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
           {routes.map((route) => (
-            <button key={route.id} type="button" className="btn-elder-primary" onClick={() => handleStartWalk(route)}>
+            <button key={route.id} type="button" className="btn-senior-primary" onClick={() => handleStartWalk(route)}>
               {route.name}
             </button>
           ))}
@@ -625,7 +625,7 @@ export function ElderView() {
 
   if (notes === null) {
     return (
-      <section id="elder" className="page elder-scale">
+      <section id="senior" className="page senior-scale">
         <h1>Kaki</h1>
         <p>Loading…</p>
       </section>
@@ -634,17 +634,17 @@ export function ElderView() {
 
   if (stepIndex >= notes.length) {
     return (
-      <section id="elder" className="phone-screen elder-scale">
+      <section id="senior" className="phone-screen senior-scale">
         <div />
         <div className="walk-middle">
           <p className="walk-instruction">You've arrived!</p>
           <p className="walk-landmark">Nice walk, {name ?? 'there'}.</p>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-          <button type="button" className="btn-elder-primary" onClick={handleResetWalk}>
+          <button type="button" className="btn-senior-primary" onClick={handleResetWalk}>
             Pick another walk
           </button>
-          <Link to="/elder/diary" className="btn-quiet">
+          <Link to="/senior/diary" className="btn-quiet">
             View this week's walks
           </Link>
         </div>
@@ -662,7 +662,7 @@ export function ElderView() {
 
   return (
     <>
-      <section id="elder" className="phone-screen">
+      <section id="senior" className="phone-screen">
         <div className="walk-top">
           <span className="walk-progress-label">
             Stop {stepIndex + 1} of {notes.length}

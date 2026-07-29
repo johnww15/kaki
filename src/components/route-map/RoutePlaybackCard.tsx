@@ -24,7 +24,7 @@ function FitToScene({ planned, actual }: { planned: [number, number][]; actual: 
   return null;
 }
 
-// Caregiver diary detail — replays the elder's actual GPS trace
+// Caregiver diary detail — replays the senior's actual GPS trace
 // (walk_sessions.actual_path) alongside the planned route, if any. Simple
 // progressive draw at a fixed speed, not a time-accurate scrubber — see
 // SHINE-tracker/GPS.md.

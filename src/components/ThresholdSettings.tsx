@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-// Final ticket "Threshold tuning UI/config": proposes per-elder tuning of the
+// Final ticket "Threshold tuning UI/config": proposes per-senior tuning of the
 // drift/escalation constants as a real, reachable control — not wired to
 // actual detection (useDriftDetector.ts / driftEscalation.ts still use their
 // own fixed constants). Local component state only, resets on reload; the
@@ -41,7 +41,7 @@ function Slider({
   );
 }
 
-export function ThresholdSettings({ elderName }: { elderName: string }) {
+export function ThresholdSettings({ seniorName }: { seniorName: string }) {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState(DEFAULTS);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -57,7 +57,7 @@ export function ThresholdSettings({ elderName }: { elderName: string }) {
       </button>
       {open && (
         <div className="threshold-panel">
-          <p className="info">Tune how sensitive drift detection is for {elderName}.</p>
+          <p className="info">Tune how sensitive drift detection is for {seniorName}.</p>
           <Slider label="Distance off-path" value={values.distanceM} onChange={set('distanceM')} min={20} max={150} step={5} unit="m" />
           <Slider label="Sustained before check-in" value={values.debounceS} onChange={set('debounceS')} min={5} max={60} step={5} unit="s" />
           <Slider

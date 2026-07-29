@@ -32,12 +32,12 @@ function FitToScene({
 }
 
 // Real map for the caregiver's tier-2 alert — the planned route (path), the
-// elder's actual GPS trace so far (actualPath, walk_sessions.actual_path —
+// senior's actual GPS trace so far (actualPath, walk_sessions.actual_path —
 // see SHINE-tracker/GPS.md), and, when the drift was detected by real GPS
 // (not "Simulate drift"/the demo test alert, both of which have no real
-// reading), the elder's last-known position. actualPath gives the caregiver
+// reading), the senior's last-known position. actualPath gives the caregiver
 // real context to judge severity, and is what's left to go on if the
-// elder's connection drops mid-walk. Falls back to the abstract SVG diagram
+// senior's connection drops mid-walk. Falls back to the abstract SVG diagram
 // only when there's neither a planned nor an actual path to draw at all.
 export function DeviationMapCard({
   path,

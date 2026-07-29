@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import nearestPointOnLine from '@turf/nearest-point-on-line';
 import { lineString, point } from '@turf/helpers';
-import { supabase } from './supabase';
-import { haversineMeters } from './geo';
+import { supabase } from '../lib/supabase';
+import { haversineMeters } from '../lib/geo';
 
 // See SHINE-tracker/GPS.md "Detection algorithm" for the spec this implements.
 const BASE_THRESHOLD_M = 50;
@@ -62,7 +62,7 @@ export function useDriftDetector({
       const { latitude, longitude, accuracy } = pos.coords;
 
       // Actual-path capture (SHINE-tracker/GPS.md) — runs regardless of
-      // `fired`, since the elder is still walking (and still needs tracing)
+      // `fired`, since the senior is still walking (and still needs tracing)
       // after tier1 fires.
       if (accuracy <= PATH_ACCURACY_LIMIT_M) {
         const candidate: [number, number] = [longitude, latitude];

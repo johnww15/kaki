@@ -70,13 +70,13 @@ button, input, select, textarea {
   font-family: inherit;
 }
 
-/* Elder-facing screens need larger minimum type per README: instruction text
+/* Senior-facing screens need larger minimum type per README: instruction text
    >=44px/700, body copy never below 24px. Opt in per-screen with this class
    rather than raising the global base size. */
-.elder-scale {
+.senior-scale {
   font-size: 24px;
 }
-.elder-scale h1 {
+.senior-scale h1 {
   font-size: 44px;
   font-weight: 700;
 }
@@ -97,47 +97,47 @@ button, input, select, textarea {
   padding: 20px;
 }
 
-/* Compact variant of .card for the Elders list — smaller padding so more
-   elders fit in view at once without scrolling. */
-.elder-card {
+/* Compact variant of .card for the Seniors list — smaller padding so more
+   seniors fit in view at once without scrolling. */
+.senior-card {
   background: var(--color-surface);
   border-radius: var(--radius-card);
   border: 1px solid var(--border-hairline);
   padding: 12px 16px;
 }
-.elder-card p {
+.senior-card p {
   margin: 0 0 8px;
 }
-.elder-card-link {
+.senior-card-link {
   display: block;
   text-decoration: none;
   color: inherit;
   transition: border-color 0.15s;
 }
-.elder-card-link:hover {
+.senior-card-link:hover {
   border-color: var(--color-brand);
 }
 
-/* Add-elder fields lay out side by side when there's room, wrap to stacked
+/* Add-senior fields lay out side by side when there's room, wrap to stacked
    on narrower screens — no media query needed, flex-wrap handles both. */
-.elder-form-fields {
+.senior-form-fields {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 16px;
 }
-.elder-form-fields .field {
+.senior-form-fields .field {
   flex: 1 1 220px;
   margin-bottom: 0;
 }
-.elder-form-fields button {
+.senior-form-fields button {
   flex-shrink: 0;
 }
 
-/* Elder cards flow into as many columns as the screen width allows, down to
+/* Senior cards flow into as many columns as the screen width allows, down to
    a single column on narrow screens — auto-fill handles this responsively
    without a media query. */
-.elder-grid {
+.senior-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px;
@@ -456,7 +456,7 @@ button, input, select, textarea {
   border-bottom: none;
 }
 
-/* Elder full-screen phone shell — README: "template for all elder-facing
+/* Senior full-screen phone shell — README: "template for all senior-facing
    'in motion' screens" (walking, check-in, diary all share this frame). */
 .phone-screen {
   min-height: 100svh;
@@ -540,7 +540,7 @@ button, input, select, textarea {
 }
 
 /* Screen 3 — gentle check-in (Tier 1). Oversized CTAs per README's
-   elder-accessibility rule (24px+, never smaller on elder-facing screens). */
+   senior-accessibility rule (24px+, never smaller on senior-facing screens). */
 .checkin-headline {
   font-size: 36px;
   font-weight: 700;
@@ -557,7 +557,7 @@ button, input, select, textarea {
   gap: 12px;
   width: 100%;
 }
-.btn-elder-danger {
+.btn-senior-danger {
   width: 100%;
   background: var(--color-danger);
   color: #000;
@@ -570,7 +570,7 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-.btn-elder-primary {
+.btn-senior-primary {
   width: 100%;
   background: var(--color-brand);
   color: #fff;
@@ -582,7 +582,7 @@ button, input, select, textarea {
   padding: 20px;
   cursor: pointer;
 }
-.btn-elder-primary:hover {
+.btn-senior-primary:hover {
   background: var(--color-brand-deep);
 }
 
@@ -638,7 +638,7 @@ button, input, select, textarea {
 .slider-thumb:active {
   cursor: grabbing;
 }
-.btn-elder-danger:hover {
+.btn-senior-danger:hover {
   background: var(--color-danger-deep);
 }
 
@@ -710,7 +710,7 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-/* Screen 5 — diary, mirrored on elder + caregiver. */
+/* Screen 5 — diary, mirrored on senior + caregiver. */
 .diary-list {
   list-style: none;
   padding: 0;
@@ -794,7 +794,7 @@ button, input, select, textarea {
   gap: 12px;
 }
 
-/* Final ticket "Threshold tuning UI/config" — per-elder proposal surface,
+/* Final ticket "Threshold tuning UI/config" — per-senior proposal surface,
    not wired to real detection (see ThresholdSettings.tsx). */
 .threshold-panel {
   margin-top: 8px;

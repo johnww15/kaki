@@ -1,7 +1,7 @@
-export const ELDER_ID_KEY = 'kaki_elder_id';
+export const SENIOR_ID_KEY = 'kaki_senior_id';
 
-export function getPairedElderId() {
-  return localStorage.getItem(ELDER_ID_KEY);
+export function getPairedSeniorId() {
+  return localStorage.getItem(SENIOR_ID_KEY);
 }
 
 const WALK_SESSION_KEY = 'kaki_walk_session';

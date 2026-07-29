@@ -22,7 +22,7 @@ export function CheckInScreen({
       </div>
 
       <div className="checkin-actions">
-        <button type="button" className="btn-elder-danger" onClick={onNeedHelp}>
+        <button type="button" className="btn-senior-danger" onClick={onNeedHelp}>
           I need help
         </button>
         <SliderToConfirm onConfirm={onFine} label="Slide if you're fine" />

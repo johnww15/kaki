@@ -1,15 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { useRouteRecorder, type LngLat } from '../lib/useRouteRecorder';
+import { useRouteRecorder, type LngLat } from '../hooks/useRouteRecorder';
 import { createLandmark, attachLandmarksToRecording } from '../lib/landmarks';
-import { RouteMapCard } from '../components/RouteMapCard';
-import { RecordingMapLabeler } from '../components/RecordingMapLabeler';
-import { useElderDashboardContext } from './ElderDashboardPage';
+import { RouteMapCard } from '../components/route-map/RouteMapCard';
+import { RecordingMapLabeler } from '../components/route-map/RecordingMapLabeler';
+import { useSeniorDashboardContext } from '../pages/SeniorDashboardPage';
 
 type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
 type Route = {
   id: string;
-  elder_id: string;
+  senior_id: string;
   name: string;
   path: GeoJsonLineString | null;
   start_landmark_id: string | null;
@@ -26,19 +26,19 @@ type RouteNote = {
 };
 type RouteRecording = {
   id: string;
-  elder_id: string;
+  senior_id: string;
   path: GeoJsonLineString | null;
   created_at: string;
   start_landmark_id: string | null;
   destination_landmark_id: string | null;
 };
-// Held between Stop and the caregiver/elder naming the recording's
+// Held between Stop and the caregiver/senior naming the recording's
 // start/destination point — see SHINE-tracker/GPS.md. Endpoints come
 // straight from useRouteRecorder.stop(), not a re-fetch.
 type AwaitingLandmarks = { recordingId: string; startPoint: LngLat | null; endPoint: LngLat | null };
 
-export function ElderRoutesTab() {
-  const { elderId } = useElderDashboardContext();
+export function SeniorRoutesTab() {
+  const { seniorId } = useSeniorDashboardContext();
   const [routes, setRoutes] = useState<Route[]>([]);
   const [recordings, setRecordings] = useState<RouteRecording[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -59,39 +59,39 @@ export function ElderRoutesTab() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const recorder = useRouteRecorder(elderId);
+  const recorder = useRouteRecorder(seniorId);
 
   useEffect(() => {
     setSelectedRouteId(null);
     setNotes([]);
     setPromotingId(null);
-    loadRoutes(elderId);
-    loadRecordings(elderId);
+    loadRoutes(seniorId);
+    loadRecordings(seniorId);
 
-    // Without this, a recording made on the elder's own device (or by the
+    // Without this, a recording made on the senior's own device (or by the
     // caregiver in another tab) never shows up here until something else
     // happens to force a refetch — same gap AlertsPage already closed for
-    // drift_events. Scoped to this elder via `filter`, unlike AlertsPage's
-    // unfiltered subscription, since this page is already elder-scoped.
+    // drift_events. Scoped to this senior via `filter`, unlike AlertsPage's
+    // unfiltered subscription, since this page is already senior-scoped.
     const channel = supabase
-      .channel(`route_recordings_${elderId}`)
+      .channel(`route_recordings_${seniorId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'route_recordings', filter: `elder_id=eq.${elderId}` },
-        () => loadRecordings(elderId)
+        { event: '*', schema: 'public', table: 'route_recordings', filter: `senior_id=eq.${seniorId}` },
+        () => loadRecordings(seniorId)
       )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [elderId]);
+  }, [seniorId]);
 
-  async function loadRoutes(elderId: string) {
+  async function loadRoutes(seniorId: string) {
     const { data, error } = await supabase
       .from('routes')
-      .select('id, elder_id, name, path, start_landmark_id, destination_landmark_id')
-      .eq('elder_id', elderId)
+      .select('id, senior_id, name, path, start_landmark_id, destination_landmark_id')
+      .eq('senior_id', seniorId)
       .order('created_at');
     if (error) {
       setError(error.message);
@@ -100,11 +100,11 @@ export function ElderRoutesTab() {
     setRoutes(data ?? []);
   }
 
-  async function loadRecordings(elderId: string) {
+  async function loadRecordings(seniorId: string) {
     const { data, error } = await supabase
       .from('route_recordings')
-      .select('id, elder_id, path, created_at, start_landmark_id, destination_landmark_id')
-      .eq('elder_id', elderId)
+      .select('id, senior_id, path, created_at, start_landmark_id, destination_landmark_id')
+      .eq('senior_id', seniorId)
       .order('created_at');
     if (error) {
       setError(error.message);
@@ -149,14 +149,14 @@ export function ElderRoutesTab() {
       ],
     };
 
-    const { error } = await supabase.from('route_recordings').insert({ elder_id: elderId, path });
+    const { error } = await supabase.from('route_recordings').insert({ senior_id: seniorId, path });
     if (error) {
       setError(error.message);
       setBusy(false);
       return;
     }
 
-    await loadRecordings(elderId);
+    await loadRecordings(seniorId);
     setBusy(false);
   }
 
@@ -179,11 +179,11 @@ export function ElderRoutesTab() {
     setError(null);
     setBusy(true);
     try {
-      const startId = await createLandmark(elderId, startPoint[1], startPoint[0], startLandmarkName);
-      const destId = await createLandmark(elderId, endPoint[1], endPoint[0], destinationLandmarkName);
+      const startId = await createLandmark(seniorId, startPoint[1], startPoint[0], startLandmarkName);
+      const destId = await createLandmark(seniorId, endPoint[1], endPoint[0], destinationLandmarkName);
       await attachLandmarksToRecording(recordingId, startId, destId);
       setAwaitingLandmarks(null);
-      await loadRecordings(elderId);
+      await loadRecordings(seniorId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save start/destination names');
     } finally {
@@ -198,7 +198,7 @@ export function ElderRoutesTab() {
   // behind as a stale, already-deleted phantom card.
   async function handleDiscardRecording() {
     await recorder.discard();
-    await loadRecordings(elderId);
+    await loadRecordings(seniorId);
   }
 
   // Turns a pending GPS recording into a real, usable route — copies the
@@ -216,13 +216,13 @@ export function ElderRoutesTab() {
     const { data, error } = await supabase
       .from('routes')
       .insert({
-        elder_id: elderId,
+        senior_id: seniorId,
         name: promoteName,
         path: recording.path,
         start_landmark_id: recording.start_landmark_id,
         destination_landmark_id: recording.destination_landmark_id,
       })
-      .select('id, elder_id, name, path, start_landmark_id, destination_landmark_id')
+      .select('id, senior_id, name, path, start_landmark_id, destination_landmark_id')
       .single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create route from this recording');
@@ -253,7 +253,7 @@ export function ElderRoutesTab() {
 
   // All four fields mandatory for data clarity (user direction 2026-07-26) —
   // enforced here as well as via the form's `required`/disabled-submit below,
-  // since a route note is meaningless to the elder-facing walking screen
+  // since a route note is meaningless to the senior-facing walking screen
   // without a clear landmark+instruction, and to the drift detector without a
   // real map pin to check position against.
   const canSubmitNote = landmark.trim() !== '' && instruction.trim() !== '' && appliesNear.trim() !== '' && pinnedLat !== null && pinnedLng !== null;

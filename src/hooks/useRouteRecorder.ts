@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { supabase } from './supabase';
-import { haversineMeters } from './geo';
+import { supabase } from '../lib/supabase';
+import { haversineMeters } from '../lib/geo';
 
 const RECORDING_KEY = 'kaki_active_recording';
 const ACCURACY_LIMIT_M = 25;
@@ -8,7 +8,7 @@ const DISTANCE_THROTTLE_M = 5;
 const FLUSH_INTERVAL_MS = 10_000;
 
 export type LngLat = [number, number];
-type ActiveRecording = { recordingId: string; elderId: string; points: LngLat[] };
+type ActiveRecording = { recordingId: string; seniorId: string; points: LngLat[] };
 
 function getSavedRecording(): ActiveRecording | null {
   const raw = localStorage.getItem(RECORDING_KEY);
@@ -22,7 +22,7 @@ function getSavedRecording(): ActiveRecording | null {
 
 export type RecorderStatus = 'idle' | 'pending-resume' | 'recording';
 
-// Shared by both the caregiver (ElderRoutesTab) and elder (ElderView) capture UI
+// Shared by both the caregiver (SeniorRoutesTab) and senior (SeniorView) capture UI
 // — see SHINE-tracker/GPS.md for the full spec this implements.
 //
 // Simplification from the spec worth noting: GPS.md describes flushing via
@@ -34,7 +34,7 @@ export type RecorderStatus = 'idle' | 'pending-resume' | 'recording';
 // accumulated points array (already held client-side) instead. Same
 // resilience properties (local buffer, periodic sync, survives a reload via
 // localStorage), no new migration needed.
-export function useRouteRecorder(elderId: string | null) {
+export function useRouteRecorder(seniorId: string | null) {
   const [status, setStatus] = useState<RecorderStatus>('idle');
   const [pointCount, setPointCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -46,17 +46,17 @@ export function useRouteRecorder(elderId: string | null) {
 
   useEffect(() => {
     const saved = getSavedRecording();
-    if (saved && saved.elderId === elderId) {
+    if (saved && saved.seniorId === seniorId) {
       recordingIdRef.current = saved.recordingId;
       pointsRef.current = saved.points;
       setPointCount(saved.points.length);
       setStatus('pending-resume');
     }
-  }, [elderId]);
+  }, [seniorId]);
 
   function persistLocally() {
-    if (!recordingIdRef.current || !elderId) return;
-    const record: ActiveRecording = { recordingId: recordingIdRef.current, elderId, points: pointsRef.current };
+    if (!recordingIdRef.current || !seniorId) return;
+    const record: ActiveRecording = { recordingId: recordingIdRef.current, seniorId, points: pointsRef.current };
     localStorage.setItem(RECORDING_KEY, JSON.stringify(record));
   }
 
@@ -97,9 +97,9 @@ export function useRouteRecorder(elderId: string | null) {
   }
 
   async function start() {
-    if (!elderId) return;
+    if (!seniorId) return;
     setError(null);
-    const { data, error } = await supabase.from('route_recordings').insert({ elder_id: elderId }).select('id').single();
+    const { data, error } = await supabase.from('route_recordings').insert({ senior_id: seniorId }).select('id').single();
     if (error || !data) {
       setError(error?.message ?? 'Could not start recording');
       return;

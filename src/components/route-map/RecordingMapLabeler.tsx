@@ -32,7 +32,7 @@ const defaultIcon = new L.Icon({
 const SNAP_TOLERANCE_M = 50;
 
 // A new stop must be at least this much further along the path than the
-// previous one — not just "not behind it". Notes are shown to the elder in
+// previous one — not just "not behind it". Notes are shown to the senior in
 // step_order as sequential navigation instructions between stops, so an
 // out-of-order or practically-duplicate pin would produce a nonsensical
 // walking sequence, not just a cosmetic map mistake.

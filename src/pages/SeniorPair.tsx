@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { ELDER_ID_KEY } from '../lib/elder';
+import { SENIOR_ID_KEY } from '../lib/senior';
 
-export function ElderPair() {
+export function SeniorPair() {
   const { token } = useParams<{ token: string }>();
   const [status, setStatus] = useState<'checking' | 'done' | 'error'>('checking');
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +21,7 @@ export function ElderPair() {
 
     const { data: pairing, error: fetchError } = await supabase
       .from('pairing_tokens')
-      .select('elder_id, expires_at, redeemed_at')
+      .select('senior_id, expires_at, redeemed_at')
       .eq('token', token)
       .maybeSingle();
 
@@ -32,7 +32,7 @@ export function ElderPair() {
     }
 
     // Once claimed, a pairing link is durable — reopening it (new device,
-    // browser data cleared, phone reset) re-pairs the same elder rather than
+    // browser data cleared, phone reset) re-pairs the same senior rather than
     // being rejected as "already used." The expiry only gates a link that's
     // never been claimed at all, so a stale unopened invite can't dangle
     // forever; once claimed, that time limit no longer applies.
@@ -55,14 +55,14 @@ export function ElderPair() {
       }
     }
 
-    localStorage.setItem(ELDER_ID_KEY, pairing.elder_id);
+    localStorage.setItem(SENIOR_ID_KEY, pairing.senior_id);
     setStatus('done');
   }
 
-  if (status === 'done') return <Navigate to="/elder" replace />;
+  if (status === 'done') return <Navigate to="/senior" replace />;
 
   return (
-    <section id="elder-pair" className="page elder-scale">
+    <section id="senior-pair" className="page senior-scale">
       <h1>Kaki</h1>
       {status === 'checking' && <p>Pairing this device…</p>}
       {status === 'error' && <p className="error">{error}</p>}

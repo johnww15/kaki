@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { dayLabel, durationLabel, type DiaryRow } from '../lib/diary';
-import { RoutePlaybackCard } from './RoutePlaybackCard';
+import { RoutePlaybackCard } from './route-map/RoutePlaybackCard';
 
-// showPlayback: caregiver's ElderDiaryTab only, per SHINE-tracker/GPS.md —
-// ElderDiary (the elder's own view) stays the plain flat list, no
+// showPlayback: caregiver's SeniorDiaryTab only, per SHINE-tracker/GPS.md —
+// SeniorDiary (the senior's own view) stays the plain flat list, no
 // route-replay affordance.
 export function DiaryList({ rows, showPlayback = false }: { rows: DiaryRow[]; showPlayback?: boolean }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);

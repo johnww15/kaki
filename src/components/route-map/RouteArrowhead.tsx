@@ -1,6 +1,6 @@
 import { Marker } from 'react-leaflet';
 import L from 'leaflet';
-import { bearingDeg } from '../lib/geo';
+import { bearingDeg } from '../../lib/geo';
 
 // Direction cue at the end of a drawn route — points where the path heads,
 // using the bearing of its final segment. Points must be Leaflet-space

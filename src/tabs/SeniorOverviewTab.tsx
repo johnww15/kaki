@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { useElders } from '../lib/ElderContext';
+import { useSeniors } from '../contexts/SeniorContext';
 import { ThresholdSettings } from '../components/ThresholdSettings';
 import { loadDiaryRows, type DiaryRow } from '../lib/diary';
-import { useElderDashboardContext } from './ElderDashboardPage';
+import { useSeniorDashboardContext } from '../pages/SeniorDashboardPage';
 
 // Same weekly rollup as the old caregiver-only DiaryPage — computed from the
 // same rows loadDiaryRows already fetched, no separate query.
@@ -26,12 +26,12 @@ function WeeklyStats({ rows }: { rows: DiaryRow[] }) {
   );
 }
 
-export function ElderOverviewTab() {
-  const { elderId, elderName, elderPhone } = useElderDashboardContext();
-  const { refreshElders } = useElders();
+export function SeniorOverviewTab() {
+  const { seniorId, seniorName, seniorPhone } = useSeniorDashboardContext();
+  const { refreshSeniors } = useSeniors();
 
   const [editingPhone, setEditingPhone] = useState(false);
-  const [phoneInput, setPhoneInput] = useState(elderPhone ?? '');
+  const [phoneInput, setPhoneInput] = useState(seniorPhone ?? '');
   const [pairingLink, setPairingLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [rows, setRows] = useState<DiaryRow[] | null>(null);
@@ -41,20 +41,20 @@ export function ElderOverviewTab() {
   useEffect(() => {
     setRows(null);
     setPairingLink(null);
-    loadDiaryRows(elderId).then(setRows);
-  }, [elderId]);
+    loadDiaryRows(seniorId).then(setRows);
+  }, [seniorId]);
 
   async function handleSavePhone() {
     setError(null);
     setBusy(true);
-    const { error } = await supabase.from('elders').update({ phone: phoneInput || null }).eq('id', elderId);
+    const { error } = await supabase.from('seniors').update({ phone: phoneInput || null }).eq('id', seniorId);
     if (error) {
       setError(error.message);
       setBusy(false);
       return;
     }
     setEditingPhone(false);
-    await refreshElders();
+    await refreshSeniors();
     setBusy(false);
   }
 
@@ -62,14 +62,14 @@ export function ElderOverviewTab() {
     setError(null);
     setBusy(true);
 
-    // Pairing links are durable once claimed (see ElderPair.tsx) — reuse the
-    // elder's existing usable token instead of minting a new one every click,
+    // Pairing links are durable once claimed (see SeniorPair.tsx) — reuse the
+    // senior's existing usable token instead of minting a new one every click,
     // so re-showing the link for a device that lost its pairing is the same
     // link as before, not a fresh one that orphans the old device's pairing.
     const { data: existing, error: existingError } = await supabase
       .from('pairing_tokens')
       .select('token, expires_at, redeemed_at')
-      .eq('elder_id', elderId)
+      .eq('senior_id', seniorId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -81,19 +81,19 @@ export function ElderOverviewTab() {
 
     const stillUsable = existing && (existing.redeemed_at || new Date(existing.expires_at) > new Date());
     if (stillUsable) {
-      setPairingLink(`${window.location.origin}/elder/pair/${existing.token}`);
+      setPairingLink(`${window.location.origin}/senior/pair/${existing.token}`);
       setBusy(false);
       return;
     }
 
-    const { data, error } = await supabase.from('pairing_tokens').insert({ elder_id: elderId }).select('token').single();
+    const { data, error } = await supabase.from('pairing_tokens').insert({ senior_id: seniorId }).select('token').single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create pairing link');
       setBusy(false);
       return;
     }
 
-    setPairingLink(`${window.location.origin}/elder/pair/${data.token}`);
+    setPairingLink(`${window.location.origin}/senior/pair/${data.token}`);
     setBusy(false);
   }
 
@@ -128,13 +128,13 @@ export function ElderOverviewTab() {
         ) : (
           <div className="link-row" style={{ marginBottom: 12 }}>
             <span className="info" style={{ flex: 1 }}>
-              {elderPhone ?? 'No phone number on file'}
+              {seniorPhone ?? 'No phone number on file'}
             </span>
             <button
               type="button"
               className="btn-link"
               onClick={() => {
-                setPhoneInput(elderPhone ?? '');
+                setPhoneInput(seniorPhone ?? '');
                 setEditingPhone(true);
               }}
             >
@@ -162,7 +162,7 @@ export function ElderOverviewTab() {
       </div>
 
       <div className="card">
-        <ThresholdSettings elderName={elderName} />
+        <ThresholdSettings seniorName={seniorName} />
       </div>
 
       <div className="card">{rows === null ? <p className="info">Loading…</p> : <WeeklyStats rows={rows} />}</div>

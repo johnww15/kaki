@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { DiaryList } from '../components/DiaryList';
 import { loadDiaryRows, type DiaryRow } from '../lib/diary';
-import { useElderDashboardContext } from './ElderDashboardPage';
+import { useSeniorDashboardContext } from '../pages/SeniorDashboardPage';
 
-export function ElderDiaryTab() {
-  const { elderId } = useElderDashboardContext();
+export function SeniorDiaryTab() {
+  const { seniorId } = useSeniorDashboardContext();
   const [rows, setRows] = useState<DiaryRow[] | null>(null);
 
   useEffect(() => {
     setRows(null);
-    loadDiaryRows(elderId).then(setRows);
-  }, [elderId]);
+    loadDiaryRows(seniorId).then(setRows);
+  }, [seniorId]);
 
   return (
     <div style={{ maxWidth: 500, marginTop: 16 }}>

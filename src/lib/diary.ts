@@ -21,11 +21,11 @@ type WalkSessionRow = {
   actual_path: GeoJsonLineString | null;
 };
 
-export async function loadDiaryRows(elderId: string): Promise<DiaryRow[]> {
+export async function loadDiaryRows(seniorId: string): Promise<DiaryRow[]> {
   const { data, error } = await supabase
     .from('walk_sessions')
     .select('id, started_at, ended_at, routes(name, path), drift_events(id), actual_path')
-    .eq('elder_id', elderId)
+    .eq('senior_id', seniorId)
     .order('started_at', { ascending: false });
   if (error || !data) return [];
 

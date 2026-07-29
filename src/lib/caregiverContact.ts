@@ -19,13 +19,13 @@ function setCachedCaregiverContacts(contacts: CaregiverContact[]) {
 }
 
 // Fetched fresh whenever there's network, cached so the direct-call fallback
-// still works if the elder later opens a check-in with no connection at all —
+// still works if the senior later opens a check-in with no connection at all —
 // the whole point is this needs to survive being fully offline (see GPS.md).
-export async function fetchAndCacheCaregiverContacts(elderId: string): Promise<CaregiverContact[]> {
+export async function fetchAndCacheCaregiverContacts(seniorId: string): Promise<CaregiverContact[]> {
   const { data, error } = await supabase
-    .from('elder_caregivers')
+    .from('senior_caregivers')
     .select('caregivers(name, phone)')
-    .eq('elder_id', elderId);
+    .eq('senior_id', seniorId);
   if (error || !data) return getCachedCaregiverContacts();
 
   const contacts = (data as unknown as { caregivers: CaregiverContact | null }[])
