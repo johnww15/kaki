@@ -108,6 +108,15 @@ button, input, select, textarea {
 .elder-card p {
   margin: 0 0 8px;
 }
+.elder-card-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s;
+}
+.elder-card-link:hover {
+  border-color: var(--color-brand);
+}
 
 /* Add-elder fields lay out side by side when there's room, wrap to stacked
    on narrower screens — no media query needed, flex-wrap handles both. */
@@ -390,6 +399,26 @@ button, input, select, textarea {
 }
 .page-header p {
   color: var(--color-muted);
+}
+
+.subtabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 20px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.subtab-item {
+  padding: 10px 16px;
+  text-decoration: none;
+  color: var(--color-muted);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.subtab-item.active {
+  color: var(--color-ink);
+  border-bottom-color: var(--color-brand);
 }
 
 .grid-2col {

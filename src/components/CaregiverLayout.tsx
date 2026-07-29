@@ -2,13 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../lib/AuthContext';
 
-type NavKey = 'elders' | 'routes' | 'alerts' | 'diary';
+type NavKey = 'elders' | 'alerts';
 
 const NAV_ITEMS: { key: NavKey; label: string; to: string }[] = [
   { key: 'elders', label: 'Elders', to: '/dashboard' },
-  { key: 'routes', label: 'Routes', to: '/routes' },
   { key: 'alerts', label: 'Alerts', to: '/alerts' },
-  { key: 'diary', label: 'Diary', to: '/diary' },
 ];
 
 export function CaregiverLayout({ active, children }: { active: NavKey; children: ReactNode }) {

@@ -3,11 +3,13 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { AlertsPage } from './pages/AlertsPage';
 import { CaregiverDashboard } from './pages/CaregiverDashboard';
 import { CaregiverLogin } from './pages/CaregiverLogin';
-import { DiaryPage } from './pages/DiaryPage';
+import { ElderDashboardPage } from './pages/ElderDashboardPage';
 import { ElderDiary } from './pages/ElderDiary';
+import { ElderDiaryTab } from './pages/ElderDiaryTab';
+import { ElderOverviewTab } from './pages/ElderOverviewTab';
 import { ElderPair } from './pages/ElderPair';
+import { ElderRoutesTab } from './pages/ElderRoutesTab';
 import { ElderView } from './pages/ElderView';
-import { RoutesPage } from './pages/RoutesPage';
 
 function App() {
   return (
@@ -19,9 +21,14 @@ function App() {
       <Route path="/elder/pair/:token" element={<ElderPair />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/dashboard" element={<CaregiverDashboard />} />
-        <Route path="/routes" element={<RoutesPage />} />
+        <Route path="/dashboard/:elderId" element={<ElderDashboardPage />}>
+          <Route index element={<ElderOverviewTab />} />
+          <Route path="routes" element={<ElderRoutesTab />} />
+          <Route path="diary" element={<ElderDiaryTab />} />
+        </Route>
         <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/diary" element={<DiaryPage />} />
+        <Route path="/routes" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/diary" element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>
   );
