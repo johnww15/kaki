@@ -590,6 +590,22 @@ button, input, select, textarea {
   background: var(--color-brand-deep);
 }
 
+.btn-senior-outline {
+  width: 100%;
+  background: transparent;
+  color: var(--color-brand);
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  border: 2px solid var(--color-brand);
+  border-radius: 14px;
+  padding: 18px;
+  cursor: pointer;
+}
+.btn-senior-outline:hover {
+  background: var(--color-avatar-bg);
+}
+
 /* Slide-to-confirm for "Yes, I'm fine" — deliberate drag rather than a single
    tap, so a stray touch can't wrongly dismiss a real drift check-in. */
 .slider-track {

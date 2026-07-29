@@ -32,7 +32,7 @@ export function CheckInScreen({
           I need help
         </button>
         {onTakeSafe && (
-          <button type="button" className="btn-quiet" onClick={onTakeSafe}>
+          <button type="button" className="btn-senior-outline" onClick={onTakeSafe}>
             Take me somewhere safe
           </button>
         )}
