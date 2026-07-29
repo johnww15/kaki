@@ -113,18 +113,35 @@ export function ElderView() {
     // An elder can have several saved routes (README's Route[]) — fetch the
     // full list so the picker screen below can offer all of them, not just
     // whichever one happened to be created first.
-    supabase
-      .from('routes')
-      .select('id, name')
-      .eq('elder_id', elderId)
-      .order('created_at')
-      .then(({ data }) => setRoutes(data ?? []));
+    function loadRoutes() {
+      supabase
+        .from('routes')
+        .select('id, name')
+        .eq('elder_id', elderId as string)
+        .order('created_at')
+        .then(({ data }) => setRoutes(data ?? []));
+    }
+    loadRoutes();
+
+    // Without this, a route the caregiver promotes/adds while this tab is
+    // already open never shows up on the "Pick a walk" screen until a full
+    // reload — same gap RoutesPage/ElderRoutesTab already closed for
+    // route_recordings. Needs `routes` added to the supabase_realtime
+    // publication as its own manual step (RLS alone doesn't enable it).
+    const routesChannel = supabase
+      .channel(`elder_routes_${elderId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'routes', filter: `elder_id=eq.${elderId}` }, loadRoutes)
+      .subscribe();
 
     // Cached immediately so the direct-call fallback still works even if
     // this load happens fully offline; refetched fresh whenever there's a
     // network to keep it current (e.g. caregiver adds a phone later).
     setCaregiverContacts(getCachedCaregiverContacts());
     fetchAndCacheCaregiverContacts(elderId).then(setCaregiverContacts);
+
+    return () => {
+      supabase.removeChannel(routesChannel);
+    };
   }, [elderId]);
 
   // Retries a check-in response that failed to send earlier (network was
