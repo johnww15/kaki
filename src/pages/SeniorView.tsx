@@ -9,6 +9,7 @@ import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { type CaregiverContact, getCachedCaregiverContacts, fetchAndCacheCaregiverContacts } from '../lib/caregiverContact';
 import { getPendingResponse, setPendingResponse, clearPendingResponse } from '../lib/pendingResponse';
+import { loadSafeLocations, findNearestSafeLocation, safeNavUrl } from '../lib/safeLocations';
 import { CheckInScreen } from '../components/walk/CheckInScreen';
 import { HelpFailsafeIndicator } from '../components/walk/HelpFailsafeIndicator';
 
@@ -440,6 +441,41 @@ export function SeniorView() {
     setCheckInOpen(false);
   }
 
+  // A third, parallel check-in option (not a variant of "I need help") —
+  // opens directions to the nearest saved safe location immediately (no
+  // 60s fail-safe delay, unlike handleNeedHelp: the senior is already
+  // taking deliberate action, not silently unresponsive), and still tells
+  // the caregiver — straight to tier 2, but AlertsPage renders it calmer/
+  // informational via tier1_response === 'safe_nav', not "needs check".
+  async function handleTakeSafe() {
+    if (!driftEventId) return;
+    let nearestId: string | null = null;
+    try {
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 8000 })
+      );
+      const { latitude, longitude } = position.coords;
+      const locations = await loadSafeLocations();
+      const nearest = findNearestSafeLocation(latitude, longitude, locations);
+      if (nearest) {
+        nearestId = nearest.id;
+        window.open(safeNavUrl(latitude, longitude, nearest.lat, nearest.lng), '_blank');
+      }
+    } catch {
+      // No current position (permission denied/timeout) — nothing to open
+      // directions to, but the caregiver still gets told below.
+    }
+
+    const timestamp = new Date().toISOString();
+    await supabase
+      .from('drift_events')
+      .update({ tier: 2, tier1_response: 'safe_nav', tier1_responded_at: timestamp, tier2_notified_at: timestamp, safe_location_id: nearestId })
+      .eq('id', driftEventId);
+
+    setDriftEventId(null);
+    setCheckInOpen(false);
+  }
+
   // Help-request fail-safe (DECISIONS.md, locked 2026-07-25): tapping "I
   // need help" does NOT fire tier 2 immediately. It opens a 60s window —
   // senior returns to the normal walking screen with a pulsing indicator, no
@@ -681,7 +717,13 @@ export function SeniorView() {
 
   if (checkInOpen) {
     return (
-      <CheckInScreen onFine={handleFine} onNeedHelp={handleNeedHelp} caregiverContact={caregiverContacts[0]} offline={!isOnline} />
+      <CheckInScreen
+        onFine={handleFine}
+        onNeedHelp={handleNeedHelp}
+        onTakeSafe={handleTakeSafe}
+        caregiverContact={caregiverContacts[0]}
+        offline={!isOnline}
+      />
     );
   }
 

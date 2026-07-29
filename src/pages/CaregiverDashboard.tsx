@@ -5,6 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { useSeniors } from '../contexts/SeniorContext';
 import { CaregiverLayout } from '../components/CaregiverLayout';
 
+type SafeLocationRow = { id: string; name: string; lat: number; lng: number };
+
 export function CaregiverDashboard() {
   const { session } = useAuth();
   const { seniors, error: seniorsError, refreshSeniors } = useSeniors();
@@ -16,6 +18,15 @@ export function CaregiverDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Global, not senior-scoped — shared pool any caregiver can add to, used
+  // by SeniorView's "Take me somewhere safe" to find the nearest one. See
+  // GPS.md / chat deliberation for why this isn't per-senior.
+  const [safeLocations, setSafeLocations] = useState<SafeLocationRow[]>([]);
+  const [newSafeName, setNewSafeName] = useState('');
+  const [newSafeLat, setNewSafeLat] = useState('');
+  const [newSafeLng, setNewSafeLng] = useState('');
+  const [safeListOpen, setSafeListOpen] = useState(false);
+
   useEffect(() => {
     if (!session) return;
     supabase
@@ -25,6 +36,43 @@ export function CaregiverDashboard() {
       .single()
       .then(({ data }) => setMyPhone(data?.phone ?? null));
   }, [session]);
+
+  useEffect(() => {
+    loadSafeLocations();
+  }, []);
+
+  async function loadSafeLocations() {
+    const { data, error } = await supabase.from('safe_locations').select('id, name, lat, lng').order('name');
+    if (error) setError(error.message);
+    else setSafeLocations(data ?? []);
+  }
+
+  async function handleAddSafeLocation(e: FormEvent) {
+    e.preventDefault();
+    const lat = Number(newSafeLat);
+    const lng = Number(newSafeLng);
+    if (!newSafeName.trim() || Number.isNaN(lat) || Number.isNaN(lng)) return;
+    setError(null);
+    setBusy(true);
+    const { error } = await supabase.from('safe_locations').insert({ name: newSafeName, lat, lng });
+    if (error) {
+      setError(error.message);
+      setBusy(false);
+      return;
+    }
+    setNewSafeName('');
+    setNewSafeLat('');
+    setNewSafeLng('');
+    await loadSafeLocations();
+    setBusy(false);
+  }
+
+  async function handleDeleteSafeLocation(id: string) {
+    setError(null);
+    const { error } = await supabase.from('safe_locations').delete().eq('id', id);
+    if (error) setError(error.message);
+    else setSafeLocations((prev) => prev.filter((s) => s.id !== id));
+  }
 
   async function handleSaveMyPhone() {
     if (!session) return;
@@ -141,6 +189,76 @@ export function CaregiverDashboard() {
           </li>
         ))}
       </ul>
+
+      <div className="page-header" style={{ marginTop: 32 }}>
+        <h2 style={{ fontSize: 20 }}>Safe locations</h2>
+        <p className="info">
+          Shared across all your seniors — used to find the nearest safe place when a senior taps "Take me somewhere
+          safe" during a check-in.
+        </p>
+      </div>
+
+      <form onSubmit={handleAddSafeLocation} className="card" style={{ marginTop: 12, maxWidth: 480 }}>
+        <div className="link-row">
+          <input
+            type="text"
+            value={newSafeName}
+            onChange={(e) => setNewSafeName(e.target.value)}
+            placeholder="Yishun MRT"
+            required
+            style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 2 }}
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={newSafeLat}
+            onChange={(e) => setNewSafeLat(e.target.value)}
+            placeholder="Lat"
+            required
+            style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 1, width: 80 }}
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={newSafeLng}
+            onChange={(e) => setNewSafeLng(e.target.value)}
+            placeholder="Lng"
+            required
+            style={{ background: 'var(--color-bg-light)', border: 'none', borderRadius: 8, padding: '10px 12px', fontSize: 15, flex: 1, width: 80 }}
+          />
+          <button type="submit" className="btn btn-sm" disabled={busy}>
+            Add
+          </button>
+        </div>
+      </form>
+
+      {safeLocations.length > 0 && (
+        <>
+          <button
+            type="button"
+            className="btn-link"
+            style={{ marginTop: 12 }}
+            onClick={() => setSafeListOpen((open) => !open)}
+          >
+            {safeListOpen ? 'Hide' : 'Show'} {safeLocations.length} safe location{safeLocations.length === 1 ? '' : 's'}
+          </button>
+          {safeListOpen && (
+            <ul className="step-list" style={{ maxWidth: 480, marginTop: 12 }}>
+              {safeLocations.map((loc) => (
+                <li key={loc.id} className="link-row">
+                  <span style={{ fontWeight: 600, flex: 1 }}>{loc.name}</span>
+                  <span className="info mono-label">
+                    {loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}
+                  </span>
+                  <button type="button" className="btn-link" onClick={() => handleDeleteSafeLocation(loc.id)}>
+                    Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
     </CaregiverLayout>
   );
 }

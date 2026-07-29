@@ -294,6 +294,10 @@ button, input, select, textarea {
   background: var(--color-warning-bg);
   color: var(--color-warning-text);
 }
+.badge-info {
+  background: var(--color-avatar-bg);
+  color: var(--color-brand-deep);
+}
 
 .error {
   color: var(--color-coral);

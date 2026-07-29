@@ -14,6 +14,8 @@ type Alert = {
   detected_lat: number | null;
   detected_lng: number | null;
   tier2_notified_at: string | null;
+  tier1_response: 'ok' | 'help' | 'safe_nav' | null;
+  safe_locations: { name: string } | null;
   walk_sessions: {
     seniors: { id: string; name: string; phone: string | null } | null;
     routes: { path: GeoJsonLineString | null } | null;
@@ -85,7 +87,7 @@ export function AlertsPage() {
     const { data, error } = await supabase
       .from('drift_events')
       .select(
-        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, walk_sessions(seniors(id, name, phone), routes(path), actual_path)'
+        'id, detected_at, duration_off_route_seconds, detected_lat, detected_lng, tier2_notified_at, tier1_response, safe_locations(name), walk_sessions(seniors(id, name, phone), routes(path), actual_path)'
       )
       .eq('tier', 2)
       .is('resolved_at', null)
@@ -168,10 +170,16 @@ export function AlertsPage() {
         {(alerts ?? []).map((alert) => {
           const senior = alert.walk_sessions?.seniors;
           const minutesOff = alert.duration_off_route_seconds ? Math.round(alert.duration_off_route_seconds / 60) : null;
+          // Same tier-2 surface, deliberately calmer framing — the senior
+          // took action themselves (asked for directions), this isn't an
+          // unresponsive-drift situation. See SeniorView's handleTakeSafe.
+          const isSafeNav = alert.tier1_response === 'safe_nav';
           return (
             <div key={alert.id} className="card" style={{ maxWidth: 640 }}>
               <div className="alert-header">
-                <span className="badge badge-warning">Needs check</span>
+                <span className={`badge ${isSafeNav ? 'badge-info' : 'badge-warning'}`}>
+                  {isSafeNav ? 'Self-navigated' : 'Needs check'}
+                </span>
                 <div>
                   <span className="alert-timestamp">{timeAgo(alert.tier2_notified_at ?? alert.detected_at, now)}</span>
                   <span className="alert-sent-at">{sentAtLabel(alert.tier2_notified_at ?? alert.detected_at)}</span>
@@ -179,10 +187,17 @@ export function AlertsPage() {
               </div>
               <p className="alert-name">{senior?.name ?? 'Unknown senior'}</p>
               {senior?.phone && <p className="alert-phone">{senior.phone}</p>}
-              <p className="alert-desc">
-                Off {senior?.name ? 'their' : 'the'} usual route{minutesOff ? ` for ${minutesOff} min` : ''}. No response to the
-                check-in.
-              </p>
+              {isSafeNav ? (
+                <p className="alert-desc">
+                  Asked for directions to {alert.safe_locations?.name ?? 'a saved safe location'}. No immediate action needed —
+                  review when you can.
+                </p>
+              ) : (
+                <p className="alert-desc">
+                  Off {senior?.name ? 'their' : 'the'} usual route{minutesOff ? ` for ${minutesOff} min` : ''}. No response to the
+                  check-in.
+                </p>
+              )}
 
               <DeviationMapCard
                 path={alert.walk_sessions?.routes?.path ?? null}

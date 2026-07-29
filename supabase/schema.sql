@@ -60,6 +60,20 @@ create table landmarks (
   created_at timestamptz not null default now()
 );
 
+-- Global reference list of "safe" points (MRT station, police post, etc) —
+-- not senior-scoped, unlike `landmarks`: a given safe spot is safe for any
+-- senior in the area, no reason to duplicate it per senior. Caregiver-
+-- curated, shared pool any caregiver can add to. Used to pick the nearest
+-- one (client-side haversine) when a senior taps "Take me somewhere safe"
+-- on the tier1 check-in screen.
+create table safe_locations (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  lat double precision not null,
+  lng double precision not null,
+  created_at timestamptz not null default now()
+);
+
 -- A named walking route belonging to a senior (e.g. "Market walk"). `path` is
 -- a GeoJSON LineString copied over from a promoted route_recordings row —
 -- nullable, since a route created via the plain text-only note flow (no GPS
@@ -142,15 +156,25 @@ create table drift_events (
   detected_lat double precision,
   detected_lng double precision,
   tier1_responded_at timestamptz,
-  tier1_response text check (tier1_response in ('ok', 'help')),
+  -- 'safe_nav': senior tapped "Take me somewhere safe" — a third option
+  -- alongside 'ok'/'help' on the same check-in screen, not a variant of
+  -- either. Goes straight to tier 2 (no 60s fail-safe delay — the senior is
+  -- already taking deliberate action, not silently unresponsive) but
+  -- AlertsPage renders it calmer/informational, not "needs check" urgent.
+  tier1_response text check (tier1_response in ('ok', 'help', 'safe_nav')),
   tier2_notified_at timestamptz,
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  -- Which safe_locations row the senior was directed to, for the
+  -- caregiver's context ("heading to: Yishun MRT") — null for every other
+  -- tier1_response value.
+  safe_location_id uuid references safe_locations(id) on delete set null
 );
 
 alter table caregivers enable row level security;
 alter table seniors enable row level security;
 alter table senior_caregivers enable row level security;
 alter table pairing_tokens enable row level security;
+alter table safe_locations enable row level security;
 alter table landmarks enable row level security;
 alter table routes enable row level security;
 alter table route_notes enable row level security;
@@ -207,6 +231,14 @@ create policy "anon redeems pairing token" on pairing_tokens
   for select to anon using (true);
 create policy "anon marks token redeemed" on pairing_tokens
   for update to anon using (true);
+
+-- safe_locations: global, not senior-scoped — any authenticated caregiver
+-- manages the shared pool; anon (senior device) only needs read access to
+-- compute the nearest one client-side.
+create policy "caregiver manages safe_locations" on safe_locations
+  for all to authenticated using (true) with check (true);
+create policy "anon reads safe_locations" on safe_locations
+  for select to anon using (true);
 
 -- landmarks: same anon/caregiver split as route_recordings/walk_sessions —
 -- anon (senior device, no login) can't be scoped tighter than "any anon
