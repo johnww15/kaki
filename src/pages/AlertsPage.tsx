@@ -21,14 +21,34 @@ type Alert = {
   } | null;
 };
 
-function minutesAgo(iso: string) {
-  return Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+// Scales the relative counter as an alert sits pending — minutes while
+// fresh, then hours, then days, so a card that's been open for a while
+// doesn't keep reading "312 MIN AGO".
+function timeAgo(iso: string, now: number) {
+  const minutes = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60000));
+  if (minutes < 60) return `${minutes} MIN AGO`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} HR AGO`;
+  const days = Math.round(hours / 24);
+  return `${days} DAY${days === 1 ? '' : 'S'} AGO`;
+}
+
+function sentAtLabel(iso: string) {
+  return new Date(iso).toLocaleString('en-SG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 export function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Keeps the "X ago" counter progressing (e.g. MIN -> HR -> DAYS) while a
+  // card sits open and pending, without needing any actual data change.
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     loadAlerts();
@@ -152,7 +172,10 @@ export function AlertsPage() {
             <div key={alert.id} className="card" style={{ maxWidth: 640 }}>
               <div className="alert-header">
                 <span className="badge badge-warning">Needs check</span>
-                <span className="alert-timestamp">{minutesAgo(alert.tier2_notified_at ?? alert.detected_at)} MIN AGO</span>
+                <div>
+                  <span className="alert-timestamp">{timeAgo(alert.tier2_notified_at ?? alert.detected_at, now)}</span>
+                  <span className="alert-sent-at">{sentAtLabel(alert.tier2_notified_at ?? alert.detected_at)}</span>
+                </div>
               </div>
               <p className="alert-name">{senior?.name ?? 'Unknown senior'}</p>
               {senior?.phone && <p className="alert-phone">{senior.phone}</p>}
