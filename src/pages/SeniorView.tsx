@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedSeniorId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/senior';
 import { useRouteRecorder, type LngLat } from '../hooks/useRouteRecorder';
 import { createLandmark, attachLandmarksToRecording } from '../lib/landmarks';
-import { useDriftDetector, type RoutePath } from '../hooks/useDriftDetector';
+import { useDriftDetector, type RoutePath, type StopPoint } from '../hooks/useDriftDetector';
 import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { type CaregiverContact, getCachedCaregiverContacts, fetchAndCacheCaregiverContacts } from '../lib/caregiverContact';
@@ -15,7 +15,14 @@ import { HelpFailsafeIndicator } from '../components/walk/HelpFailsafeIndicator'
 const ESCALATION_POLL_MS = 8_000;
 
 type Route = { id: string; name: string };
-type RouteNote = { id: string; step_order: number; landmark: string; instruction: string };
+type RouteNote = {
+  id: string;
+  step_order: number;
+  landmark: string;
+  instruction: string;
+  applies_near_lat: number | null;
+  applies_near_lng: number | null;
+};
 type PendingDrift = { id: string; tier: number; resolved_at: string | null; tier1_responded_at: string | null; tier1_response: 'ok' | 'help' | null };
 
 function arrowFor(instruction: string) {
@@ -178,7 +185,11 @@ export function SeniorView() {
   async function loadRouteNotes(id: string) {
     const [{ data: route }, { data: routeNotes }] = await Promise.all([
       supabase.from('routes').select('name, path').eq('id', id).single(),
-      supabase.from('route_notes').select('id, step_order, landmark, instruction').eq('route_id', id).order('step_order'),
+      supabase
+        .from('route_notes')
+        .select('id, step_order, landmark, instruction, applies_near_lat, applies_near_lng')
+        .eq('route_id', id)
+        .order('step_order'),
     ]);
     setRouteName(route?.name ?? null);
     // Routes recorded before the GPS.md path feature (or old text-only
@@ -246,6 +257,20 @@ export function SeniorView() {
     setCheckInOpen(true);
   }, []);
 
+  // Geofence-style auto-arrival at the current stop's pin (see chat
+  // deliberation) — null when the step doesn't exist yet or has no pin
+  // (legacy note), in which case the arrival check inside useDriftDetector
+  // just no-ops and manual tap remains the only way to advance.
+  const nextStopPoint = useMemo<StopPoint | null>(() => {
+    const current = notes?.[stepIndex];
+    if (!current || current.applies_near_lat === null || current.applies_near_lng === null) return null;
+    return { lat: current.applies_near_lat, lng: current.applies_near_lng };
+  }, [notes, stepIndex]);
+
+  const handleArrive = useCallback(() => {
+    setStepIndex((i) => i + 1);
+  }, []);
+
   // Paused while a check-in/fail-safe is already in flight (avoids a second
   // tier-1 firing on top of an unresolved one) — re-arms automatically once
   // resolved, since `enabled` flips back to true and useDriftDetector's
@@ -261,6 +286,8 @@ export function SeniorView() {
     routePath,
     walkSessionId,
     onDrift: handleDrift,
+    nextStopPoint,
+    onArrive: handleArrive,
   });
 
   // Fail-safe timer + tier1 silent-timeout, both handled the same way: poll
@@ -683,9 +710,11 @@ export function SeniorView() {
               <span key={note.id} className={`step-dot${i === stepIndex ? ' active' : ''}`} />
             ))}
           </div>
-          {/* Manual override, kept alongside real detection (routePath !=
-              null) per DECISIONS.md — also the only trigger on routes with
-              no recorded path (graceful degradation, see GPS.md). */}
+          {nextStopPoint && <p className="info">Advances automatically as you get close — or tap below.</p>}
+          {/* Manual override, kept alongside both real drift detection and
+              auto-arrival (routePath/nextStopPoint != null) per DECISIONS.md
+              — also the only trigger on routes with no recorded path or a
+              pin-less legacy note (graceful degradation, see GPS.md). */}
           <div style={{ display: 'flex', gap: 20 }}>
             <button type="button" className="btn-quiet" onClick={() => setStepIndex((i) => i + 1)}>
               I've arrived at this stop

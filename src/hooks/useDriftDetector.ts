@@ -16,7 +16,16 @@ const PATH_ACCURACY_LIMIT_M = 25;
 const PATH_DISTANCE_THROTTLE_M = 5;
 const PATH_FLUSH_INTERVAL_MS = 10_000;
 
+// Auto-arrival at the current route note's pin — geofence-style: within
+// radius+accuracy, sustained, auto-advances the step instead of requiring
+// the senior to tap "I've arrived". Manual tap always stays available
+// (this is additive, never the only way to advance) — see deliberation in
+// chat history. Radius/sustain are demo-tuned, not from a real-device trial.
+const ARRIVAL_RADIUS_M = 25;
+const ARRIVAL_SUSTAIN_MS = 4_000;
+
 export type RoutePath = { type: 'LineString'; coordinates: [number, number][] };
+export type StopPoint = { lat: number; lng: number };
 
 // Foreground-only by design (matches DECISIONS.md's accepted PWA-background
 // limitation) — same shape as useRouteRecorder's watchPosition usage, just
@@ -26,13 +35,38 @@ export function useDriftDetector({
   routePath,
   walkSessionId,
   onDrift,
+  nextStopPoint,
+  onArrive,
 }: {
   enabled: boolean;
   routePath: RoutePath | null;
   walkSessionId: string | null;
   onDrift: (driftEventId: string) => void;
+  // Current step's pin (null if the step has none, e.g. a legacy note with
+  // no lat/lng — arrival check just no-ops, manual tap remains the only way
+  // to advance for that step). Passed via ref below, not an effect
+  // dependency — this changes every stop, far more often than routePath/
+  // walkSessionId, and re-running the whole effect would restart
+  // watchPosition and re-seed actual_path from the DB for no reason.
+  nextStopPoint?: StopPoint | null;
+  onArrive?: () => void;
 }) {
   const watchIdRef = useRef<number | null>(null);
+  const arrivalRef = useRef<{ point: StopPoint | null; onArrive: (() => void) | undefined; since: number | null }>({
+    point: null,
+    onArrive: undefined,
+    since: null,
+  });
+
+  // Keeps arrivalRef current without touching the main effect below — resets
+  // the sustain timer whenever the target itself changes (new stop, or the
+  // same stop's point object changing identity), so leftover sustain time
+  // from a previous stop never carries over.
+  useEffect(() => {
+    arrivalRef.current.point = nextStopPoint ?? null;
+    arrivalRef.current.onArrive = onArrive;
+    arrivalRef.current.since = null;
+  }, [nextStopPoint, onArrive]);
 
   useEffect(() => {
     if (!enabled || !walkSessionId || !navigator.geolocation) return;
@@ -69,6 +103,29 @@ export function useDriftDetector({
         const last = pathPoints[pathPoints.length - 1];
         if (!last || haversineMeters(last, candidate) >= PATH_DISTANCE_THROTTLE_M) {
           pathPoints = [...pathPoints, candidate];
+        }
+      }
+
+      // Auto-arrival — independent of drift's `fired`/`pathFeature` gate,
+      // since reaching the next stop has nothing to do with whether tier1
+      // has already fired or whether this route even has a planned path.
+      const target = arrivalRef.current;
+      if (target.point) {
+        const distanceToStop = haversineMeters([longitude, latitude], [target.point.lng, target.point.lat]);
+        if (distanceToStop <= ARRIVAL_RADIUS_M + accuracy) {
+          if (target.since === null) {
+            target.since = Date.now();
+          } else if (Date.now() - target.since >= ARRIVAL_SUSTAIN_MS) {
+            const callback = target.onArrive;
+            // Cleared immediately so a rapid next tick (before React
+            // re-renders with the advanced step) can't fire this same
+            // target twice.
+            target.point = null;
+            target.since = null;
+            callback?.();
+          }
+        } else {
+          target.since = null;
         }
       }
 
