@@ -1,12 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { useRouteRecorder } from '../lib/useRouteRecorder';
+import { useRouteRecorder, type LngLat } from '../lib/useRouteRecorder';
+import { createLandmark, attachLandmarksToRecording } from '../lib/landmarks';
 import { RouteMapCard } from '../components/RouteMapCard';
 import { RecordingMapLabeler } from '../components/RecordingMapLabeler';
 import { useElderDashboardContext } from './ElderDashboardPage';
 
 type GeoJsonLineString = { type: 'LineString'; coordinates: [number, number][] };
-type Route = { id: string; elder_id: string; name: string; path: GeoJsonLineString | null };
+type Route = {
+  id: string;
+  elder_id: string;
+  name: string;
+  path: GeoJsonLineString | null;
+  start_landmark_id: string | null;
+  destination_landmark_id: string | null;
+};
 type RouteNote = {
   id: string;
   step_order: number;
@@ -16,7 +24,18 @@ type RouteNote = {
   applies_near_lat: number | null;
   applies_near_lng: number | null;
 };
-type RouteRecording = { id: string; elder_id: string; path: GeoJsonLineString | null; created_at: string };
+type RouteRecording = {
+  id: string;
+  elder_id: string;
+  path: GeoJsonLineString | null;
+  created_at: string;
+  start_landmark_id: string | null;
+  destination_landmark_id: string | null;
+};
+// Held between Stop and the caregiver/elder naming the recording's
+// start/destination point — see SHINE-tracker/GPS.md. Endpoints come
+// straight from useRouteRecorder.stop(), not a re-fetch.
+type AwaitingLandmarks = { recordingId: string; startPoint: LngLat | null; endPoint: LngLat | null };
 
 export function ElderRoutesTab() {
   const { elderId } = useElderDashboardContext();
@@ -32,6 +51,10 @@ export function ElderRoutesTab() {
   const [appliesNear, setAppliesNear] = useState('');
   const [pinnedLat, setPinnedLat] = useState<number | null>(null);
   const [pinnedLng, setPinnedLng] = useState<number | null>(null);
+
+  const [awaitingLandmarks, setAwaitingLandmarks] = useState<AwaitingLandmarks | null>(null);
+  const [startLandmarkName, setStartLandmarkName] = useState('');
+  const [destinationLandmarkName, setDestinationLandmarkName] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,7 +90,7 @@ export function ElderRoutesTab() {
   async function loadRoutes(elderId: string) {
     const { data, error } = await supabase
       .from('routes')
-      .select('id, elder_id, name, path')
+      .select('id, elder_id, name, path, start_landmark_id, destination_landmark_id')
       .eq('elder_id', elderId)
       .order('created_at');
     if (error) {
@@ -80,7 +103,7 @@ export function ElderRoutesTab() {
   async function loadRecordings(elderId: string) {
     const { data, error } = await supabase
       .from('route_recordings')
-      .select('id, elder_id, path, created_at')
+      .select('id, elder_id, path, created_at, start_landmark_id, destination_landmark_id')
       .eq('elder_id', elderId)
       .order('created_at');
     if (error) {
@@ -137,9 +160,35 @@ export function ElderRoutesTab() {
     setBusy(false);
   }
 
+  // Stop hands back straight into naming the start/destination point (see
+  // SHINE-tracker/GPS.md) — the recording only rejoins the visible pending
+  // list once that's done, via handleSaveLandmarkNames below.
   async function handleStopRecording() {
-    await recorder.stop();
-    await loadRecordings(elderId);
+    const { recordingId, startPoint, endPoint } = await recorder.stop();
+    if (!recordingId) return;
+    setAwaitingLandmarks({ recordingId, startPoint, endPoint });
+    setStartLandmarkName('');
+    setDestinationLandmarkName('');
+  }
+
+  async function handleSaveLandmarkNames(e: FormEvent) {
+    e.preventDefault();
+    if (!awaitingLandmarks) return;
+    const { recordingId, startPoint, endPoint } = awaitingLandmarks;
+    if (!startPoint || !endPoint) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const startId = await createLandmark(elderId, startPoint[1], startPoint[0], startLandmarkName);
+      const destId = await createLandmark(elderId, endPoint[1], endPoint[0], destinationLandmarkName);
+      await attachLandmarksToRecording(recordingId, startId, destId);
+      setAwaitingLandmarks(null);
+      await loadRecordings(elderId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save start/destination names');
+    } finally {
+      setBusy(false);
+    }
   }
 
   // Same reasoning as handleStopRecording above: discard() deletes the
@@ -166,8 +215,14 @@ export function ElderRoutesTab() {
 
     const { data, error } = await supabase
       .from('routes')
-      .insert({ elder_id: elderId, name: promoteName, path: recording.path })
-      .select('id, elder_id, name, path')
+      .insert({
+        elder_id: elderId,
+        name: promoteName,
+        path: recording.path,
+        start_landmark_id: recording.start_landmark_id,
+        destination_landmark_id: recording.destination_landmark_id,
+      })
+      .select('id, elder_id, name, path, start_landmark_id, destination_landmark_id')
       .single();
     if (error || !data) {
       setError(error?.message ?? 'Could not create route from this recording');
@@ -266,7 +321,36 @@ export function ElderRoutesTab() {
         </div>
       )}
 
-      {recorder.status === 'idle' && (
+      {awaitingLandmarks && (
+        <form onSubmit={handleSaveLandmarkNames} className="card" style={{ marginBottom: 16, maxWidth: 400 }}>
+          <p className="info" style={{ marginBottom: 12 }}>Name the start and destination of this walk.</p>
+          <label className="field">
+            <span>Start point</span>
+            <input
+              type="text"
+              value={startLandmarkName}
+              onChange={(e) => setStartLandmarkName(e.target.value)}
+              placeholder="Home"
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Destination</span>
+            <input
+              type="text"
+              value={destinationLandmarkName}
+              onChange={(e) => setDestinationLandmarkName(e.target.value)}
+              placeholder="Market"
+              required
+            />
+          </label>
+          <button type="submit" className="btn btn-sm" disabled={busy}>
+            Save names
+          </button>
+        </form>
+      )}
+
+      {!awaitingLandmarks && recorder.status === 'idle' && (
         <div className="link-row" style={{ marginBottom: 16 }}>
           <button type="button" className="btn btn-sm" onClick={recorder.start}>
             Record a new route

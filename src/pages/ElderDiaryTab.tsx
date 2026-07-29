@@ -18,7 +18,7 @@ export function ElderDiaryTab() {
         <p className="info">Loading…</p>
       ) : (
         <div className="card">
-          <DiaryList rows={rows} />
+          <DiaryList rows={rows} showPlayback />
         </div>
       )}
     </div>

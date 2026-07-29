@@ -1,24 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
+import { haversineMeters } from './geo';
 
 const RECORDING_KEY = 'kaki_active_recording';
 const ACCURACY_LIMIT_M = 25;
 const DISTANCE_THROTTLE_M = 5;
 const FLUSH_INTERVAL_MS = 10_000;
 
-type LngLat = [number, number];
+export type LngLat = [number, number];
 type ActiveRecording = { recordingId: string; elderId: string; points: LngLat[] };
-
-function haversineMeters(a: LngLat, b: LngLat) {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(b[1] - a[1]);
-  const dLng = toRad(b[0] - a[0]);
-  const lat1 = toRad(a[1]);
-  const lat2 = toRad(b[1]);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 function getSavedRecording(): ActiveRecording | null {
   const raw = localStorage.getItem(RECORDING_KEY);
@@ -32,7 +22,7 @@ function getSavedRecording(): ActiveRecording | null {
 
 export type RecorderStatus = 'idle' | 'pending-resume' | 'recording';
 
-// Shared by both the caregiver (RoutesPage) and elder (ElderView) capture UI
+// Shared by both the caregiver (ElderRoutesTab) and elder (ElderView) capture UI
 // — see SHINE-tracker/GPS.md for the full spec this implements.
 //
 // Simplification from the spec worth noting: GPS.md describes flushing via
@@ -150,10 +140,16 @@ export function useRouteRecorder(elderId: string | null) {
     await flush();
     localStorage.removeItem(RECORDING_KEY);
     const finishedId = recordingIdRef.current;
-    const finishedCount = pointsRef.current.length;
+    const finishedPoints = pointsRef.current;
+    // Endpoints returned here (not re-read from the row later) since the
+    // caller's next step is naming them as landmarks — cheaper than a
+    // roundtrip, and pointsRef is about to be cleared below.
+    const startPoint = finishedPoints[0] ?? null;
+    const endPoint = finishedPoints[finishedPoints.length - 1] ?? null;
     recordingIdRef.current = null;
+    pointsRef.current = [];
     setStatus('idle');
-    return { recordingId: finishedId, pointCount: finishedCount };
+    return { recordingId: finishedId, pointCount: finishedPoints.length, startPoint, endPoint };
   }
 
   useEffect(() => {

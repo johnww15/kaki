@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { getPairedElderId, getWalkSession, setWalkSession, clearWalkSession } from '../lib/elder';
-import { useRouteRecorder } from '../lib/useRouteRecorder';
+import { useRouteRecorder, type LngLat } from '../lib/useRouteRecorder';
+import { createLandmark, attachLandmarksToRecording } from '../lib/landmarks';
 import { useDriftDetector, type RoutePath } from '../lib/useDriftDetector';
 import { escalateStaleDriftEvents } from '../lib/driftEscalation';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
@@ -47,6 +48,18 @@ export function ElderView() {
   const recorder = useRouteRecorder(elderId);
   const [recordingMode, setRecordingMode] = useState(false);
   const [justFinishedCount, setJustFinishedCount] = useState<number | null>(null);
+  // Held between Stop and naming the recording's start/destination point —
+  // same flow as ElderRoutesTab's caregiver side, see SHINE-tracker/GPS.md.
+  const [awaitingLandmarks, setAwaitingLandmarks] = useState<{
+    recordingId: string;
+    startPoint: LngLat | null;
+    endPoint: LngLat | null;
+    pointCount: number;
+  } | null>(null);
+  const [startLandmarkName, setStartLandmarkName] = useState('');
+  const [destinationLandmarkName, setDestinationLandmarkName] = useState('');
+  const [landmarkError, setLandmarkError] = useState<string | null>(null);
+  const [savingLandmarks, setSavingLandmarks] = useState(false);
 
   const isOnline = useOnlineStatus();
   const [caregiverContacts, setCaregiverContacts] = useState<CaregiverContact[]>([]);
@@ -59,8 +72,32 @@ export function ElderView() {
   }, [recorder.status]);
 
   async function handleStopRecording() {
-    const { pointCount } = await recorder.stop();
-    setJustFinishedCount(pointCount);
+    const { recordingId, pointCount, startPoint, endPoint } = await recorder.stop();
+    if (!recordingId) return;
+    setAwaitingLandmarks({ recordingId, startPoint, endPoint, pointCount });
+    setStartLandmarkName('');
+    setDestinationLandmarkName('');
+    setLandmarkError(null);
+  }
+
+  async function handleSaveLandmarkNames(e: FormEvent) {
+    e.preventDefault();
+    if (!awaitingLandmarks || !elderId) return;
+    const { recordingId, startPoint, endPoint, pointCount } = awaitingLandmarks;
+    if (!startPoint || !endPoint) return;
+    setLandmarkError(null);
+    setSavingLandmarks(true);
+    try {
+      const startId = await createLandmark(elderId, startPoint[1], startPoint[0], startLandmarkName);
+      const destId = await createLandmark(elderId, endPoint[1], endPoint[0], destinationLandmarkName);
+      await attachLandmarksToRecording(recordingId, startId, destId);
+      setAwaitingLandmarks(null);
+      setJustFinishedCount(pointCount);
+    } catch (err) {
+      setLandmarkError(err instanceof Error ? err.message : 'Could not save start/destination names');
+    } finally {
+      setSavingLandmarks(false);
+    }
   }
 
   useEffect(() => {
@@ -411,6 +448,41 @@ export function ElderView() {
   }
 
   if (recordingMode) {
+    if (awaitingLandmarks) {
+      return (
+        <section id="elder" className="phone-screen elder-scale">
+          <div />
+          <form onSubmit={handleSaveLandmarkNames} className="walk-middle" style={{ width: '100%', gap: 16 }}>
+            <p className="walk-instruction">Name this walk</p>
+            <label className="field">
+              <span>Start point</span>
+              <input
+                type="text"
+                value={startLandmarkName}
+                onChange={(e) => setStartLandmarkName(e.target.value)}
+                placeholder="Home"
+                required
+              />
+            </label>
+            <label className="field">
+              <span>Destination</span>
+              <input
+                type="text"
+                value={destinationLandmarkName}
+                onChange={(e) => setDestinationLandmarkName(e.target.value)}
+                placeholder="Market"
+                required
+              />
+            </label>
+            {landmarkError && <p className="error">{landmarkError}</p>}
+            <button type="submit" className="btn-elder-primary" disabled={savingLandmarks}>
+              Save
+            </button>
+          </form>
+        </section>
+      );
+    }
+
     if (justFinishedCount !== null) {
       return (
         <section id="elder" className="phone-screen elder-scale">
