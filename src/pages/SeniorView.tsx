@@ -449,6 +449,10 @@ export function SeniorView() {
   // informational via tier1_response === 'safe_nav', not "needs check".
   async function handleTakeSafe() {
     if (!driftEventId) return;
+    // Open the tab synchronously on the click itself — browsers drop the
+    // click's user-activation flag by the time the awaits below resolve, so
+    // window.open() called after them is silently blocked (no error, no tab).
+    const navTab = window.open('', '_blank');
     let nearestId: string | null = null;
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) =>
@@ -459,11 +463,14 @@ export function SeniorView() {
       const nearest = findNearestSafeLocation(latitude, longitude, locations);
       if (nearest) {
         nearestId = nearest.id;
-        window.open(safeNavUrl(latitude, longitude, nearest.lat, nearest.lng), '_blank');
+        if (navTab) navTab.location.href = safeNavUrl(latitude, longitude, nearest.lat, nearest.lng);
+      } else {
+        navTab?.close();
       }
     } catch {
       // No current position (permission denied/timeout) — nothing to open
       // directions to, but the caregiver still gets told below.
+      navTab?.close();
     }
 
     const timestamp = new Date().toISOString();
